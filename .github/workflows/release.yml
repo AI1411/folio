@@ -55,18 +55,18 @@ jobs:
           #   APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: QuickView ${{ github.ref_name }}
+          releaseName: Folio ${{ github.ref_name }}
           releaseBody: |
-            ## QuickView ${{ github.ref_name }}
+            ## Folio ${{ github.ref_name }}
 
             ${{ steps.git-cliff.outputs.content }}
 
             ### インストール方法
-            1. `QuickView_*_aarch64.dmg` をダウンロード
+            1. `Folio_*_aarch64.dmg` をダウンロード
             2. DMG を開いてアプリを `/Applications` にドラッグ
             3. 初回起動時に「壊れているため開けません」と出る場合は、未署名アプリのためターミナルで以下を実行:
                ```
-               xattr -cr /Applications/QuickView.app
+               xattr -cr /Applications/Folio.app
                ```
                これで quarantine フラグが外れて起動できます。
           releaseDraft: false
