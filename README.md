@@ -1,6 +1,6 @@
-# QuickView
+# Folio
 
-macOS向けの高速ファイルビューアアプリ。CSV/TSV、PDF、Markdown、Excel、画像ファイルをタブ形式で快適に閲覧できます。画像は形式の変換と圧縮もできます。
+macOS向けの高速ファイルビューア／エディタアプリ。CSV/TSV、PDF、Markdown、Excel、画像ファイルをタブ形式で快適に閲覧できます。画像は形式の変換と圧縮もできます。
 
 ## 対応ファイル形式
 
@@ -49,12 +49,12 @@ JIS 第1・第2水準に無い漢字（髙、﨑、𠮷 など）は、CSV と E
 
 ### 方法1: DMGからインストール（推奨）
 
-1. [Releases](https://github.com/AI1411/quick_viewer/releases) から最新の `QuickView_x.x.x_aarch64.dmg` をダウンロード
+1. [Releases](https://github.com/AI1411/quick_viewer/releases) から最新の `Folio_x.x.x_aarch64.dmg` をダウンロード
 2. DMGを開いてアプリを `/Applications` にドラッグ
 3. 初回起動時に **「壊れているため開けません」と表示される場合**は、現在コード署名・公証が未実装のため macOS Gatekeeper がブロックします。ターミナルで以下を実行してください:
 
    ```bash
-   xattr -cr /Applications/QuickView.app
+   xattr -cr /Applications/Folio.app
    ```
 
    quarantine フラグが剥がれて起動できるようになります。

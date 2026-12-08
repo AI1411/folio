@@ -1,10 +1,10 @@
-# QuickView — 要件定義書
+# Folio — 要件定義書
 
 ## 1. プロダクト概要
 
 ### 1.1 コンセプト
 
-QuickView は、CSV/TSV・PDF・Markdown・Excel（xlsx）の 4 形式に特化した軽量デスクトップファイルビューアである。ブラウザ風タブ UI で複数ファイルを同時に開き、形式ごとに最適化された閲覧・簡易編集機能を提供する。
+Folio は、CSV/TSV・PDF・Markdown・Excel（xlsx）の 4 形式に特化した軽量デスクトップファイルビューア／エディタである。ブラウザ風タブ UI で複数ファイルを同時に開き、形式ごとに最適化された閲覧・簡易編集機能を提供する。
 
 ### 1.2 プロダクトビジョン
 
@@ -84,7 +84,7 @@ QuickView は、CSV/TSV・PDF・Markdown・Excel（xlsx）の 4 形式に特化�
 
 ### 3.2 CSV/TSV ビューア
 
-FastCsv の設計資産を最大限活用し、QuickView に統合する。
+FastCsv の設計資産を最大限活用し、Folio に統合する。
 
 #### 3.2.1 閲覧機能
 

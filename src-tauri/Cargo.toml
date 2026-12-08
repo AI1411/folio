@@ -1,7 +1,7 @@
 [package]
 name = "tauri-app"
 version = "2.0.0"
-description = "A Tauri App"
+description = "Folio — desktop file viewer and editor"
 authors = ["you"]
 edition = "2021"
 

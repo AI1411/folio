@@ -95,7 +95,7 @@ export function TitleBar({ onRecentClick }: Props) {
         className="absolute left-1/2 -translate-x-1/2 text-xs font-medium pointer-events-none"
         style={{ color: "var(--text-secondary)" }}
       >
-        QuickView
+        Folio
       </span>
     </div>
   );

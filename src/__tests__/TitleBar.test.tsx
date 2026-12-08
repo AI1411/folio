@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 describe("TitleBar", () => {
   it("アプリタイトルを表示する", () => {
     render(<TitleBar />);
-    expect(screen.getByText("QuickView")).toBeInTheDocument();
+    expect(screen.getByText("Folio")).toBeInTheDocument();
   });
 
   it("data-tauri-drag-region 属性を持つ", () => {
