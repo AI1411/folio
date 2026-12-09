@@ -119,7 +119,7 @@ export function FilterPopover({
       <div className="flex gap-2">
         <button
           className="flex-1 text-xs py-1 rounded font-medium"
-          style={{ backgroundColor: "#3b82f6", color: "white" }}
+          style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           onClick={handleApply}
         >
           適用

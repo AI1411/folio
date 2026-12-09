@@ -118,7 +118,7 @@ function ThumbnailItem({
       className="flex flex-col items-center gap-1 p-1 w-full rounded"
       style={{
         backgroundColor: isActive ? "var(--tab-active-bg)" : "transparent",
-        outline: isActive ? "2px solid var(--accent, #3b82f6)" : "none",
+        outline: isActive ? "2px solid var(--accent)" : "none",
         outlineOffset: 1,
         cursor: "pointer",
         border: "none",

@@ -309,7 +309,7 @@ export function ImageViewer({ tabId, filePath }: Props) {
           onClick={handleSave}
           disabled={saving || !spec}
           className="px-3 py-1.5 rounded text-sm font-medium cursor-pointer disabled:opacity-50"
-          style={{ backgroundColor: "#3b82f6", color: "#ffffff" }}
+          style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
         >
           {saving ? "保存中..." : "保存..."}
         </button>

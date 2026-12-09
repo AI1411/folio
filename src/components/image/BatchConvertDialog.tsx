@@ -230,7 +230,7 @@ export function BatchConvertDialog() {
             onClick={start}
             disabled={running || paths.length === 0 || !outputDir || formats.length === 0}
             className="px-3 py-1.5 rounded text-sm font-medium cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: "#3b82f6", color: "#ffffff" }}
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           >
             {run.status === "finished" ? "もう一度変換" : "変換を開始"}
           </button>

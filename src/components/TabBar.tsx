@@ -108,17 +108,14 @@ export function TabBar({ onNewTab }: TabBarProps) {
 
   return (
     <div
-      className="h-9 shrink-0 flex items-stretch overflow-x-auto border-b"
-      style={{
-        backgroundColor: "var(--tabbar-bg)",
-        borderColor: "var(--border-color)",
-      }}
+      data-tauri-drag-region
+      className="flex-1 min-w-0 h-full flex items-center gap-1 overflow-x-auto no-scrollbar"
       onDragLeave={() => setDragOverIndex(null)}
     >
       {tabs.map((tab, index) => (
         <div
           key={tab.id}
-          className="flex items-stretch"
+          className="flex items-center h-8 shrink-0"
           style={{
             opacity: dragOverIndex === index ? 0.5 : 1,
           }}
@@ -141,7 +138,7 @@ export function TabBar({ onNewTab }: TabBarProps) {
 
       <button
         type="button"
-        className="px-2 flex items-center opacity-50 hover:opacity-100 text-lg leading-none"
+        className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg text-lg leading-none opacity-60 hover:opacity-100 hover:bg-[var(--bg-hover)] transition-colors"
         style={{ color: "var(--text-secondary, #858585)" }}
         aria-label="新しいタブ"
         onClick={onNewTab}

@@ -55,11 +55,11 @@ export function EmptyState({ onOpenFile }: Props) {
         onClick={handleSelectFile}
         className="px-4 py-2 rounded-md text-sm font-medium cursor-pointer transition-colors"
         style={{
-          backgroundColor: "#3b82f6",
-          color: "#ffffff",
+          backgroundColor: "var(--accent)",
+          color: "var(--accent-fg)",
         }}
-        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#2563eb")}
-        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#3b82f6")}
+        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--accent-hover)")}
+        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "var(--accent)")}
       >
         ファイルを選択
       </button>

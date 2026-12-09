@@ -313,8 +313,9 @@ function App() {
       className="flex flex-col h-full"
       style={{ color: "var(--text-primary)" }}
     >
-      <TitleBar onRecentClick={() => setRecentMenuOpen((prev) => !prev)} />
-      <TabBar onNewTab={() => { void openFileWithDialog(); }} />
+      <TitleBar onRecentClick={() => setRecentMenuOpen((prev) => !prev)}>
+        <TabBar onNewTab={() => { void openFileWithDialog(); }} />
+      </TitleBar>
       <div className="flex flex-1 overflow-hidden">
         <Sidebar isOpen={sidebarOpen} />
         <main className="flex-1 flex overflow-hidden">
