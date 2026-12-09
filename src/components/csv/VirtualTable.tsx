@@ -289,7 +289,7 @@ export function VirtualTable({
                   style={{
                     width: 18,
                     height: ROW_HEIGHT,
-                    color: hasFilter ? "#3b82f6" : "var(--text-secondary)",
+                    color: hasFilter ? "var(--accent)" : "var(--text-secondary)",
                     opacity: hasFilter ? 1 : 0.4,
                     transition: "opacity 0.1s",
                   }}
@@ -316,7 +316,7 @@ export function VirtualTable({
                 onMouseEnter={(e) => {
                   (e.currentTarget as HTMLElement).style.opacity = "1";
                   (e.currentTarget as HTMLElement).style.backgroundColor =
-                    "#3b82f6";
+                    "var(--accent)";
                 }}
                 onMouseLeave={(e) => {
                   (e.currentTarget as HTMLElement).style.opacity = "0.4";

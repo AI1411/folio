@@ -77,7 +77,7 @@ export function ActiveFiltersBar({
           className="flex items-center gap-1 text-xs rounded px-2 py-0.5"
           style={{
             border: "1px solid #3b82f6",
-            color: "#3b82f6",
+            color: "var(--accent)",
             backgroundColor: "rgba(59,130,246,0.1)",
             flexShrink: 0,
           }}
@@ -104,7 +104,7 @@ export function ActiveFiltersBar({
         </button>
         <button
           className="text-xs px-2 py-0.5 rounded font-medium"
-          style={{ backgroundColor: "#3b82f6", color: "white" }}
+          style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           onClick={handleExport}
         >
           CSVエクスポート

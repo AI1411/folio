@@ -15,7 +15,12 @@ body,
   overflow: hidden;
 }
 
-/* ─── ダークテーマ（デフォルト） ─── */
+body {
+  background-color: var(--viewer-bg);
+  color: var(--text-primary);
+}
+
+/* ─── テーマ: 暖かい墨色 + 琥珀アクセント ─── */
 :root {
   --app-font-family: system-ui;
   font-family: var(--app-font-family), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial,
@@ -25,89 +30,97 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --titlebar-bg: #1e1e1e;
-  --tabbar-bg: #252526;
-  --sidebar-bg: #252526;
-  --toolbar-bg: #2d2d2d;
-  --viewer-bg: #1e1e1e;
-  --border-color: #3e3e42;
-  --text-primary: #cccccc;
-  --text-secondary: #888888;
-  --text-active: #ffffff;
+  --titlebar-bg: #18181c;
+  --tabbar-bg: #18181c;
+  --sidebar-bg: #18181c;
+  --toolbar-bg: #1e1e23;
+  --viewer-bg: #131316;
+  --border-color: #2b2b31;
+  --text-primary: #d6d3cd;
+  --text-secondary: #8b8780;
+  --text-active: #f5f2ec;
 
-  --bg-primary: #252526;
-  --bg-secondary: #2d2d2d;
-  --bg-hover: #37373d;
-  --border: #3e3e42;
-  --accent: #007acc;
-  --tab-active-bg: #37373d;
-  --menu-bg: #2d2d2d;
+  --bg-primary: #18181c;
+  --bg-secondary: #1e1e23;
+  --bg-hover: #26262c;
+  --border: #2b2b31;
+  --accent: #f5a524;
+  --accent-hover: #ffb94d;
+  --accent-fg: #1a1204;
+  --tab-active-bg: #26262c;
+  --menu-bg: #1e1e23;
 }
 
-/* ─── ダークテーマ（明示指定） ─── */
 [data-theme="dark"] {
-  --titlebar-bg: #1e1e1e;
-  --tabbar-bg: #252526;
-  --sidebar-bg: #252526;
-  --toolbar-bg: #2d2d2d;
-  --viewer-bg: #1e1e1e;
-  --border-color: #3e3e42;
-  --text-primary: #cccccc;
-  --text-secondary: #888888;
-  --text-active: #ffffff;
+  --titlebar-bg: #18181c;
+  --tabbar-bg: #18181c;
+  --sidebar-bg: #18181c;
+  --toolbar-bg: #1e1e23;
+  --viewer-bg: #131316;
+  --border-color: #2b2b31;
+  --text-primary: #d6d3cd;
+  --text-secondary: #8b8780;
+  --text-active: #f5f2ec;
 
-  --bg-primary: #252526;
-  --bg-secondary: #2d2d2d;
-  --bg-hover: #37373d;
-  --border: #3e3e42;
-  --accent: #007acc;
-  --tab-active-bg: #37373d;
-  --menu-bg: #2d2d2d;
+  --bg-primary: #18181c;
+  --bg-secondary: #1e1e23;
+  --bg-hover: #26262c;
+  --border: #2b2b31;
+  --accent: #f5a524;
+  --accent-hover: #ffb94d;
+  --accent-fg: #1a1204;
+  --tab-active-bg: #26262c;
+  --menu-bg: #1e1e23;
 }
 
-/* ─── ライトテーマ ─── */
 [data-theme="light"] {
-  --titlebar-bg: #f3f3f3;
-  --tabbar-bg: #ececec;
-  --sidebar-bg: #f3f3f3;
-  --toolbar-bg: #f8f8f8;
-  --viewer-bg: #ffffff;
-  --border-color: #d4d4d4;
-  --text-primary: #333333;
-  --text-secondary: #888888;
-  --text-active: #000000;
+  --titlebar-bg: #f4f1ea;
+  --tabbar-bg: #ece8df;
+  --sidebar-bg: #f4f1ea;
+  --toolbar-bg: #faf8f3;
+  --viewer-bg: #fffdf8;
+  --border-color: #e0dacd;
+  --text-primary: #34312b;
+  --text-secondary: #86817a;
+  --text-active: #14120e;
 
-  --bg-primary: #f3f3f3;
-  --bg-secondary: #ffffff;
-  --bg-hover: #e4e6f1;
-  --border: #d4d4d4;
-  --accent: #0969da;
-  --tab-active-bg: #e4e6f1;
-  --menu-bg: #ffffff;
+  --bg-primary: #f4f1ea;
+  --bg-secondary: #fffdf8;
+  --bg-hover: #ebe6da;
+  --border: #e0dacd;
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-fg: #ffffff;
+  --tab-active-bg: #ebe6da;
+  --menu-bg: #fffdf8;
 }
 
-/* ─── システムテーマ（data-theme="system" または未指定のとき） ─── */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]):not([data-theme="light"]) {
-    --titlebar-bg: #f3f3f3;
-    --tabbar-bg: #ececec;
-    --sidebar-bg: #f3f3f3;
-    --toolbar-bg: #f8f8f8;
-    --viewer-bg: #ffffff;
-    --border-color: #d4d4d4;
-    --text-primary: #333333;
-    --text-secondary: #888888;
-    --text-active: #000000;
+    --titlebar-bg: #f4f1ea;
+    --tabbar-bg: #ece8df;
+    --sidebar-bg: #f4f1ea;
+    --toolbar-bg: #faf8f3;
+    --viewer-bg: #fffdf8;
+    --border-color: #e0dacd;
+    --text-primary: #34312b;
+    --text-secondary: #86817a;
+    --text-active: #14120e;
 
-    --bg-primary: #f3f3f3;
-    --bg-secondary: #ffffff;
-    --bg-hover: #e4e6f1;
-    --border: #d4d4d4;
-    --accent: #0969da;
-    --tab-active-bg: #e4e6f1;
-    --menu-bg: #ffffff;
+    --bg-primary: #f4f1ea;
+    --bg-secondary: #fffdf8;
+    --bg-hover: #ebe6da;
+    --border: #e0dacd;
+    --accent: #b45309;
+    --accent-hover: #92400e;
+    --accent-fg: #ffffff;
+    --tab-active-bg: #ebe6da;
+    --menu-bg: #fffdf8;
   }
 }
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* ─── Markdown Body ──────────────────────────────────────────────────── */
 .markdown-body {
@@ -137,7 +150,7 @@ body,
 .markdown-body p { margin-bottom: 1em; }
 .markdown-body a { color: #58a6ff; text-decoration: none; }
 .markdown-body a:hover { text-decoration: underline; }
-[data-theme="light"] .markdown-body a { color: #0969da; }
+[data-theme="light"] .markdown-body a { color: var(--accent); }
 .markdown-body code:not(pre code) {
   background-color: rgba(175, 184, 193, 0.2);
   padding: 0.2em 0.4em;

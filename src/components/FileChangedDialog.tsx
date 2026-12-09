@@ -68,7 +68,7 @@ export function FileChangedDialog({ filePath, hasUnsavedChanges = false, onReloa
           <button
             onClick={onReload}
             className="px-4 py-1.5 text-sm rounded font-medium cursor-pointer"
-            style={{ backgroundColor: "var(--accent)", color: "white" }}
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           >
             再読み込み
           </button>

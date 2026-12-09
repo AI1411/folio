@@ -62,8 +62,8 @@ export function SearchBar() {
         onClick={() => setOptions({ ...options, useRegex: !options.useRegex })}
         className="text-xs px-1.5 py-0.5 rounded border select-none"
         style={{
-          borderColor: options.useRegex ? "#3b82f6" : "var(--border-color)",
-          color: options.useRegex ? "#3b82f6" : "var(--text-secondary)",
+          borderColor: options.useRegex ? "var(--accent)" : "var(--border-color)",
+          color: options.useRegex ? "var(--accent)" : "var(--text-secondary)",
           backgroundColor: options.useRegex ? "rgba(59,130,246,0.12)" : "transparent",
         }}
       >
@@ -76,8 +76,8 @@ export function SearchBar() {
         }
         className="text-xs px-1.5 py-0.5 rounded border select-none"
         style={{
-          borderColor: options.caseSensitive ? "#3b82f6" : "var(--border-color)",
-          color: options.caseSensitive ? "#3b82f6" : "var(--text-secondary)",
+          borderColor: options.caseSensitive ? "var(--accent)" : "var(--border-color)",
+          color: options.caseSensitive ? "var(--accent)" : "var(--text-secondary)",
           backgroundColor: options.caseSensitive
             ? "rgba(59,130,246,0.12)"
             : "transparent",
