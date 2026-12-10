@@ -98,6 +98,39 @@
         ],
         "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "role": "Viewer"
+      },
+      {
+        "name": "Image",
+        "ext": [
+          "jpg",
+          "jpeg",
+          "png",
+          "gif",
+          "webp",
+          "bmp",
+          "tif",
+          "tiff",
+          "heic",
+          "heif",
+          "avif",
+          "jxl",
+          "jp2",
+          "psd",
+          "ico",
+          "tga",
+          "dng",
+          "cr2",
+          "cr3",
+          "nef",
+          "arw",
+          "raf",
+          "orf",
+          "rw2",
+          "pef",
+          "srw"
+        ],
+        "mimeType": "image/*",
+        "role": "Viewer"
       }
     ],
     "macOS": {

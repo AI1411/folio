@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import rustLib from "../../src-tauri/src/lib.rs?raw";
+import tauriConf from "../../src-tauri/tauri.conf.json";
 import {
   IMAGE_EXTENSIONS,
   defaultOutputPath,
@@ -25,6 +26,11 @@ describe("IMAGE_EXTENSIONS", () => {
     const rust = Array.from(block.matchAll(/"([a-z0-9]+)"/g), (m) => m[1]);
     expect(rust.length).toBeGreaterThan(10);
     expect([...IMAGE_EXTENSIONS].sort()).toEqual(rust.sort());
+  });
+
+  it("tauri.conf.json の fileAssociations に全ての画像拡張子が登録されている（Finder の「このアプリで開く」に出すため）", () => {
+    const associated = tauriConf.bundle.fileAssociations.flatMap((a) => a.ext);
+    expect(IMAGE_EXTENSIONS.filter((ext) => !associated.includes(ext))).toEqual([]);
   });
 });
 
