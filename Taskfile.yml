@@ -10,6 +10,70 @@ tasks:
       - task --list-all
     silent: true
 
+  setup:
+    desc: 依存関係をインストール（pnpm install）
+    cmds:
+      - pnpm install
+
+  dev:
+    desc: アプリを開発モードで起動（Tauri + Vite、HMR 有効）
+    cmds:
+      - pnpm tauri dev
+
+  web:
+    desc: フロントエンドのみ Vite で起動（http://localhost:1420）
+    cmds:
+      - pnpm dev
+
+  build:
+    desc: アプリをビルドして .app / .dmg を生成（src-tauri/target/release/bundle/）
+    cmds:
+      - pnpm tauri build
+
+  lint:
+    desc: ESLint を実行
+    cmds:
+      - pnpm run lint
+
+  format:
+    desc: Prettier で整形
+    cmds:
+      - pnpm run format
+
+  typecheck:
+    desc: TypeScript の型チェック
+    cmds:
+      - pnpm run typecheck
+
+  test:
+    desc: フロントエンドのテストを 1 回実行（vitest）
+    cmds:
+      - pnpm run test:run
+
+  test:rust:
+    desc: Rust のテストを実行
+    dir: src-tauri
+    cmds:
+      - cargo test
+
+  check:
+    desc: CI と同じ検証（lint + typecheck + test）
+    cmds:
+      - pnpm run ci
+
+  check:rust:
+    desc: Rust の fmt + clippy + test
+    dir: src-tauri
+    cmds:
+      - cargo fmt --check
+      - cargo clippy --all-targets -- -D warnings
+      - cargo test
+
+  icon:
+    desc: "アイコン一式を生成（使い方: task icon -- path/to/icon.png、1024px 推奨）"
+    cmds:
+      - pnpm tauri icon {{.CLI_ARGS}}
+
   changelog:
     desc: 次のリリースに入る変更点をプレビュー（git-cliff --unreleased）
     cmds:
