@@ -202,7 +202,25 @@ fn route_quit_through_frontend<R: tauri::Runtime>(
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// 旧識別子（dev.quickview.app）のデータフォルダを新識別子のフォルダへ移す。
+/// 注釈・最近のファイル・ウィンドウ位置を引き継ぐため、各プラグインが読む前に呼ぶ。
+fn migrate_legacy_app_data() {
+    const OLD: &str = "dev.quickview.app";
+    const NEW: &str = "dev.folio.viewer";
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let base = std::path::Path::new(&home).join("Library/Application Support");
+    let (old, new) = (base.join(OLD), base.join(NEW));
+    if old.is_dir() && !new.exists() {
+        let _ = std::fs::rename(&old, &new);
+    }
+}
+
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    migrate_legacy_app_data();
+
     tauri::Builder::default()
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
