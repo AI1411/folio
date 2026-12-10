@@ -20,7 +20,10 @@
         "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 18, "y": 18 }
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 18
+        }
       }
     ],
     "security": {
@@ -130,6 +133,58 @@
           "srw"
         ],
         "mimeType": "image/*",
+        "role": "Viewer"
+      },
+      {
+        "name": "Text",
+        "ext": [
+          "txt",
+          "log",
+          "json",
+          "jsonc",
+          "json5",
+          "jsonl",
+          "ndjson",
+          "yaml",
+          "yml",
+          "toml",
+          "ini",
+          "conf",
+          "cfg",
+          "env",
+          "xml",
+          "html",
+          "htm",
+          "css",
+          "scss",
+          "js",
+          "mjs",
+          "cjs",
+          "jsx",
+          "ts",
+          "tsx",
+          "py",
+          "rb",
+          "rs",
+          "go",
+          "java",
+          "kt",
+          "swift",
+          "c",
+          "h",
+          "cpp",
+          "hpp",
+          "cs",
+          "php",
+          "sh",
+          "bash",
+          "zsh",
+          "sql",
+          "diff",
+          "patch",
+          "lock"
+        ],
+        "mimeType": "text/plain",
         "role": "Viewer"
       }
     ],

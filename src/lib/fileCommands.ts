@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type { FileInfo } from "../types";
 import { IMAGE_EXTENSIONS } from "./imageCommands";
+import { TEXT_EXTENSIONS } from "./textFormats";
 
 /** Rust の open_file コマンドを呼び出してファイル情報を返す */
 export async function openFile(path: string): Promise<FileInfo> {
@@ -18,7 +19,7 @@ export async function showOpenDialog(): Promise<string | null> {
     filters: [
       {
         name: "Supported Files",
-        extensions: ["csv", "tsv", "pdf", "md", "markdown", "xlsx", ...IMAGE_EXTENSIONS],
+        extensions: ["csv", "tsv", "pdf", "md", "markdown", "xlsx", ...IMAGE_EXTENSIONS, ...TEXT_EXTENSIONS],
       },
     ],
   });

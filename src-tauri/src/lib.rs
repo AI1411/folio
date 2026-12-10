@@ -5,6 +5,7 @@ pub mod image_commands;
 #[cfg(target_os = "macos")]
 mod image_engine;
 pub mod markdown_commands;
+pub mod text_commands;
 pub mod pdf_commands;
 pub mod persistence_commands;
 pub mod utils;
@@ -105,6 +106,7 @@ fn detect_format(path: &Path, bytes: &[u8]) -> Result<String, String> {
         Some("pdf") => Ok("pdf".to_string()),
         Some("xlsx") => Ok("xlsx".to_string()),
         Some(ext) if IMAGE_EXTENSIONS.contains(&ext) => Ok("image".to_string()),
+        Some(ext) if text_commands::TEXT_EXTENSIONS.contains(&ext) => Ok("text".to_string()),
         Some(ext) => Err(format!("Unsupported format: {ext}")),
         None => Err("Cannot determine file format".to_string()),
     }
@@ -278,6 +280,7 @@ pub fn run() {
             markdown_commands::read_markdown,
             markdown_commands::save_markdown,
             markdown_commands::render_markdown_string,
+            text_commands::read_text,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,
             xlsx_commands::export_xlsx_sheet_as_csv,
@@ -368,6 +371,13 @@ mod tests {
     }
 
     #[test]
+    fn detect_text_by_extension() {
+        for name in ["app.log", "data.JSON", "main.rs", "conf.yaml"] {
+            assert_eq!(detect_format(Path::new(name), b"x").unwrap(), "text", "{name}");
+        }
+    }
+
+    #[test]
     fn unsupported_format_returns_err() {
         let p = Path::new("movie.mp4");
         assert!(detect_format(p, b"\x00\x00\x00\x18").is_err());
@@ -385,6 +395,7 @@ mod tests {
             ("csv_commands.rs", include_str!("csv_commands.rs")),
             ("pdf_commands.rs", include_str!("pdf_commands.rs")),
             ("markdown_commands.rs", include_str!("markdown_commands.rs")),
+            ("text_commands.rs", include_str!("text_commands.rs")),
             ("xlsx_commands.rs", include_str!("xlsx_commands.rs")),
             (
                 "persistence_commands.rs",

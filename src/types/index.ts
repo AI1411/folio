@@ -1,4 +1,4 @@
-export type FileFormat = "csv" | "tsv" | "pdf" | "markdown" | "xlsx" | "image";
+export type FileFormat = "csv" | "tsv" | "pdf" | "markdown" | "xlsx" | "image" | "text";
 
 export interface FileInfo {
   path: string;
@@ -248,4 +248,12 @@ export interface ImageBatchProgress {
   done: number;
   total: number;
   item: ImageBatchItem;
+}
+
+export interface TextResult {
+  text: string;
+  encoding: string;
+  /** ファイルが上限より大きく、先頭だけを読んだ */
+  truncated: boolean;
+  size: number;
 }

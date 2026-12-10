@@ -1,3 +1,5 @@
+import { TEXT_EXTENSIONS } from "../lib/textFormats";
+
 interface FileType {
   label: string;
   color: string;
@@ -15,6 +17,9 @@ export function getFileType(filePath: string): FileType {
   if (ext === "md" || ext === "markdown") return { label: "MD", color: "#60a5fa" };
   if (ext === "xlsx" || ext === "xls") return { label: "XLS", color: "#2dd4bf" };
   if (IMAGE_EXTS.includes(ext)) return { label: "IMG", color: "#c084fc" };
+  if (TEXT_EXTENSIONS.some((e) => e === ext)) {
+    return { label: ext === "json" ? "JSON" : ext === "log" ? "LOG" : "TXT", color: "#fbbf24" };
+  }
   return { label: "FILE", color: "#a8a29e" };
 }
 

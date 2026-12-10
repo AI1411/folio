@@ -4,6 +4,7 @@ import { PdfViewer } from "./pdf/PdfViewer";
 import { MarkdownViewer } from "./markdown/MarkdownViewer";
 import { XlsxViewer } from "./xlsx/XlsxViewer";
 import { ImageViewer } from "./image/ImageViewer";
+import { TextViewer } from "./text/TextViewer";
 import { SearchBar } from "./SearchBar";
 import type { Tab } from "../stores/tabStore";
 
@@ -28,6 +29,9 @@ function renderViewer(tab: Tab, isActive: boolean) {
   }
   if (tab.format === "image") {
     return <ImageViewer key={`${tab.id}-${tab.reloadCount}`} tabId={tab.id} filePath={tab.filePath} />;
+  }
+  if (tab.format === "text") {
+    return <TextViewer key={`${tab.id}-${tab.reloadCount}`} filePath={tab.filePath} />;
   }
   return (
     <div

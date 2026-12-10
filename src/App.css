@@ -233,3 +233,34 @@ mark[data-search-match] {
     opacity: 1;
   }
 }
+
+/* テキストビューア: 行番号は CSS カウンタで出す (選択やコピーに含まれない) */
+.text-viewer pre {
+  margin: 0;
+  padding: 12px 0;
+  min-width: max-content;
+  background: transparent !important;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  counter-reset: ln;
+  tab-size: 2;
+}
+.text-viewer .line {
+  display: inline-block;
+  min-width: 100%;
+  padding-right: 16px;
+}
+.text-viewer .line::before {
+  counter-increment: ln;
+  content: counter(ln);
+  display: inline-block;
+  width: 4.5em;
+  padding-right: 1.25em;
+  text-align: right;
+  color: var(--text-secondary);
+  opacity: 0.55;
+  user-select: none;
+}
+.text-viewer-wrap pre { min-width: 0; }
+.text-viewer-wrap .line { white-space: pre-wrap; word-break: break-all; padding-left: 5.75em; text-indent: -5.75em; }
