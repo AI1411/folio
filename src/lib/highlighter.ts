@@ -1,3 +1,4 @@
+import { folioDark, folioLight } from "./folioThemes";
 import { createHighlighter, createJavaScriptRegexEngine, type Highlighter } from "shiki";
 
 let highlighterPromise: Promise<Highlighter> | null = null;
@@ -10,7 +11,7 @@ let highlighterPromise: Promise<Highlighter> | null = null;
 export function getHighlighter(): Promise<Highlighter> {
   highlighterPromise ??= createHighlighter({
     engine: createJavaScriptRegexEngine(),
-    themes: ["github-dark", "github-light"],
+    themes: ["github-dark", "github-light", folioDark, folioLight],
     langs: [
       "javascript", "typescript", "tsx", "jsx",
       "python", "rust", "go", "java", "c", "cpp",

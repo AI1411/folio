@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { TextResult } from "../../types";
 import { readText } from "../../lib/textCommands";
 import { errorMessage } from "../../lib/errorUtils";
+import { rainbowTransformer } from "../../lib/rainbowJson";
 import { getHighlighter } from "../../lib/highlighter";
-import { isJsonPath, languageFor, prettyJson } from "../../lib/textFormats";
+import { isJsonPath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
 
 interface Props {
   filePath: string;
@@ -16,6 +17,26 @@ type LoadState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; result: TextResult };
+
+const LEVEL_COLOR: Record<LogLevel, string> = {
+  error: "#f87171",
+  warn: "#fbbf24",
+  info: "#60a5fa",
+  debug: "var(--text-secondary)",
+};
+
+function LogLineView({ line }: { line: string }) {
+  const { level, timestamp, rest } = parseLogLine(line);
+  return (
+    <span className="line" data-level={level ?? undefined}>
+      <span style={{ color: "var(--text-secondary)", opacity: 0.8 }}>{timestamp}</span>
+      <span style={level ? { color: LEVEL_COLOR[level], fontWeight: level === "error" ? 600 : undefined } : undefined}>
+        {rest}
+      </span>
+      {"\n"}
+    </span>
+  );
+}
 
 function isDark(): boolean {
   const theme = document.documentElement.getAttribute("data-theme");
@@ -72,6 +93,7 @@ export function TextViewer({ filePath }: Props) {
   );
   const shown = pretty && prettyText !== null ? prettyText : raw;
   const lang = languageFor(filePath);
+  const logMode = isLogPath(filePath);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,9 +101,11 @@ export function TextViewer({ filePath }: Props) {
     (async () => {
       const hl = await getHighlighter();
       if (!hl.getLoadedLanguages().includes(lang)) await hl.loadLanguage(lang as never);
+      const dark = isDark();
       const out = hl.codeToHtml(shown, {
         lang,
-        theme: isDark() ? "github-dark" : "github-light",
+        theme: dark ? "folio-dark" : "folio-light",
+        transformers: lang === "json" || lang === "jsonc" ? [rainbowTransformer(dark)] : [],
       });
       if (!cancelled) setHighlighted({ src: shown, lang, html: out });
     })().catch(() => {}); // 色付けできなくても素のテキストで読める
@@ -137,9 +161,13 @@ export function TextViewer({ filePath }: Props) {
         ) : (
           <pre>
             <code>
-              {lines!.map((line, i) => (
-                <span key={i} className="line">{line}{"\n"}</span>
-              ))}
+              {lines!.map((line, i) =>
+                logMode ? (
+                  <LogLineView key={i} line={line} />
+                ) : (
+                  <span key={i} className="line">{line}{"\n"}</span>
+                ),
+              )}
             </code>
           </pre>
         )}

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import rustText from "../../src-tauri/src/text_commands.rs?raw";
 import tauriConf from "../../src-tauri/tauri.conf.json";
-import { TEXT_EXTENSIONS, languageFor, prettyJson } from "../lib/textFormats";
+import { TEXT_EXTENSIONS, languageFor, parseLogLine, prettyJson } from "../lib/textFormats";
 
 describe("TEXT_EXTENSIONS", () => {
   it("Rust 側 (text_commands.rs) と同じ内容になっている", () => {
@@ -27,5 +27,19 @@ describe("languageFor / prettyJson", () => {
     expect(prettyJson('{"a":[1,2]}')).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
     expect(prettyJson("{oops")).toBeNull();
     expect(prettyJson('{\n  "a": 1\n}')).toBeNull();
+  });
+});
+
+describe("parseLogLine", () => {
+  it("時刻とレベルを切り出す", () => {
+    expect(parseLogLine("2026-12-10 12:00:03 ERROR failed")).toEqual({
+      level: "error",
+      timestamp: "2026-12-10 12:00:03",
+      rest: " ERROR failed",
+    });
+    expect(parseLogLine("[2026-12-10T12:00:03.123Z] warning: slow").level).toBe("warn");
+    expect(parseLogLine("INFO start").level).toBe("info");
+    expect(parseLogLine("DEBUG x").level).toBe("debug");
+    expect(parseLogLine("plain text").level).toBeNull();
   });
 });

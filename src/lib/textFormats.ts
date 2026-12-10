@@ -37,3 +37,34 @@ export function prettyJson(text: string): string | null {
     return null;
   }
 }
+
+export type LogLevel = "error" | "warn" | "info" | "debug";
+
+const LEVEL_PATTERN = /\b(FATAL|CRIT(?:ICAL)?|ERROR|ERR|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/i;
+const TIMESTAMP_PATTERN = /^\s*\[?\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?/;
+
+export interface LogLine {
+  level: LogLevel | null;
+  /** 行頭の時刻 (無ければ空文字) */
+  timestamp: string;
+  rest: string;
+}
+
+/** ログ 1 行をレベルと時刻に分ける */
+export function parseLogLine(line: string): LogLine {
+  const timestamp = TIMESTAMP_PATTERN.exec(line)?.[0] ?? "";
+  const rest = line.slice(timestamp.length);
+  const word = LEVEL_PATTERN.exec(rest)?.[1]?.toUpperCase();
+  let level: LogLevel | null = null;
+  if (word) {
+    if (/^(FATAL|CRIT|ERR)/.test(word)) level = "error";
+    else if (word.startsWith("WARN")) level = "warn";
+    else if (word === "INFO") level = "info";
+    else level = "debug";
+  }
+  return { level, timestamp, rest };
+}
+
+export function isLogPath(filePath: string): boolean {
+  return extensionOf(filePath) === "log";
+}
