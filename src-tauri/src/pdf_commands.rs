@@ -195,14 +195,15 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    /// テストは並行に走るので、呼び出しごとに別のフォルダを作る
+    /// (時刻だけでは macOS で同じ名前になり、他のテストの後始末で消されることがある)
     fn write_temp_pdf(bytes: &[u8]) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "qv_annot_test_{}_{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SEQ.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doc.pdf");
