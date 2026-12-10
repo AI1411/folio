@@ -49,7 +49,7 @@ JIS 第1・第2水準に無い漢字（髙、﨑、𠮷 など）は、CSV と E
 
 ### 方法1: DMGからインストール（推奨）
 
-1. [Releases](https://github.com/AI1411/quick_viewer/releases) から最新の `Folio_x.x.x_aarch64.dmg` をダウンロード
+1. [Releases](https://github.com/AI1411/folio/releases) から最新の `Folio_x.x.x_aarch64.dmg` をダウンロード
 2. DMGを開いてアプリを `/Applications` にドラッグ
 3. 初回起動時に **「壊れているため開けません」と表示される場合**は、現在コード署名・公証が未実装のため macOS Gatekeeper がブロックします。ターミナルで以下を実行してください:
 
@@ -70,8 +70,8 @@ JIS 第1・第2水準に無い漢字（髙、﨑、𠮷 など）は、CSV と E
 
 ```bash
 # リポジトリをクローン
-git clone https://github.com/AI1411/quick_viewer.git
-cd quick_viewer
+git clone https://github.com/AI1411/folio.git
+cd folio
 
 # 依存関係をインストール（ESLint のプラグインが peer 依存を満たさないため、オプションが必要）
 pnpm install
