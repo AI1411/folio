@@ -7,10 +7,10 @@ use crate::utils::{assert_regular_file, catch_panic, decode_file, require_extens
 
 /// テキストとして開く拡張子 (小文字)。src/lib/textFormats.ts と一致させる (テストで検証)。
 pub(crate) const TEXT_EXTENSIONS: &[&str] = &[
-    "txt", "log", "json", "jsonc", "json5", "jsonl", "ndjson", "yaml", "yml", "toml", "ini", "conf",
-    "cfg", "env", "xml", "html", "htm", "css", "scss", "js", "mjs", "cjs", "jsx", "ts", "tsx",
-    "py", "rb", "rs", "go", "java", "kt", "swift", "c", "h", "cpp", "hpp", "cs", "php", "sh",
-    "bash", "zsh", "sql", "diff", "patch", "lock",
+    "txt", "log", "json", "jsonc", "json5", "jsonl", "ndjson", "yaml", "yml", "toml", "ini",
+    "conf", "cfg", "env", "xml", "html", "htm", "css", "scss", "js", "mjs", "cjs", "jsx", "ts",
+    "tsx", "py", "rb", "rs", "go", "java", "kt", "swift", "c", "h", "cpp", "hpp", "cs", "php",
+    "sh", "bash", "zsh", "sql", "diff", "patch", "lock",
 ];
 
 /// 画面に出す上限。これを超える分は読まずに切り捨てる。
