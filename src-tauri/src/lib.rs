@@ -6,6 +6,7 @@ pub mod image_commands;
 mod image_engine;
 pub mod markdown_commands;
 pub mod text_commands;
+pub mod dir_commands;
 pub mod pdf_commands;
 pub mod persistence_commands;
 pub mod utils;
@@ -281,6 +282,8 @@ pub fn run() {
             markdown_commands::save_markdown,
             markdown_commands::render_markdown_string,
             text_commands::read_text,
+            dir_commands::list_dir,
+            dir_commands::is_directory,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,
             xlsx_commands::export_xlsx_sheet_as_csv,
@@ -396,6 +399,7 @@ mod tests {
             ("pdf_commands.rs", include_str!("pdf_commands.rs")),
             ("markdown_commands.rs", include_str!("markdown_commands.rs")),
             ("text_commands.rs", include_str!("text_commands.rs")),
+            ("dir_commands.rs", include_str!("dir_commands.rs")),
             ("xlsx_commands.rs", include_str!("xlsx_commands.rs")),
             (
                 "persistence_commands.rs",

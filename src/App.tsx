@@ -12,7 +12,9 @@ import { TitleBar } from "./components/TitleBar";
 import { ViewerArea } from "./components/ViewerArea";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { RecentFilesMenu } from "./components/RecentFilesMenu";
-import { openFile, showOpenDialog } from "./lib/fileCommands";
+import { openFile, showOpenDialog, showOpenFolderDialog } from "./lib/fileCommands";
+import { isDirectory } from "./lib/dirCommands";
+import { useFolderStore } from "./stores/folderStore";
 import { confirmCloseDirtyTabs, confirmUnsaved } from "./lib/confirmUnsaved";
 import { reloadTabFromDisk } from "./lib/tabActions";
 import { enqueueReload, nextReload, type PendingReload } from "./lib/reloadQueue";
@@ -37,9 +39,16 @@ import "./App.css";
 async function handleOpenPath(
   path: string,
   addTab: ReturnType<typeof useTabStore.getState>["addTab"],
-  setActiveTab: ReturnType<typeof useTabStore.getState>["setActiveTab"]
+  setActiveTab: ReturnType<typeof useTabStore.getState>["setActiveTab"],
+  onFolderOpened?: () => void
 ) {
   try {
+    // フォルダなら、サイドバーにツリーとして開く
+    if (await isDirectory(path)) {
+      await useFolderStore.getState().openFolder(path);
+      onFolderOpened?.();
+      return;
+    }
     const info = await openFile(path);
     const existing = useTabStore
       .getState()
@@ -66,6 +75,19 @@ async function handleOpenPath(
     });
   } catch (err) {
     showError(`ファイルを開けませんでした: ${errorMessage(err)}`);
+  }
+}
+
+/** フォルダを選んで、サイドバーに開く */
+async function openFolderWithDialog(onOpened: () => void) {
+  try {
+    const path = await showOpenFolderDialog(useFolderStore.getState().root ?? undefined);
+    if (path) {
+      await useFolderStore.getState().openFolder(path);
+      onOpened();
+    }
+  } catch (err) {
+    showError(`フォルダを開けませんでした: ${errorMessage(err)}`);
   }
 }
 
@@ -182,6 +204,9 @@ function App() {
     "cmd+o": () => {
       void openFileWithDialog();
     },
+    "cmd+shift+o": () => {
+      void openFolderWithDialog(() => setSidebarOpen(true));
+    },
     // 設定
     "cmd+,": () => setSettingsOpen((prev) => !prev),
     // タブ操作
@@ -258,7 +283,7 @@ function App() {
           const paths = event.payload.paths ?? [];
           const { addTab, setActiveTab } = useTabStore.getState();
           for (const path of paths) {
-            handleOpenPath(path, addTab, setActiveTab);
+            handleOpenPath(path, addTab, setActiveTab, () => setSidebarOpen(true));
           }
         }
       })
@@ -280,7 +305,7 @@ function App() {
     const openPaths = (paths: string[]) => {
       const { addTab, setActiveTab } = useTabStore.getState();
       for (const path of paths) {
-        void handleOpenPath(path, addTab, setActiveTab);
+        void handleOpenPath(path, addTab, setActiveTab, () => setSidebarOpen(true));
       }
     };
 
@@ -317,7 +342,14 @@ function App() {
         <TabBar onNewTab={() => { void openFileWithDialog(); }} />
       </TitleBar>
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar isOpen={sidebarOpen} />
+        <Sidebar
+          isOpen={sidebarOpen}
+          onOpenFile={(path) => {
+            const { addTab, setActiveTab } = useTabStore.getState();
+            void handleOpenPath(path, addTab, setActiveTab);
+          }}
+          onPickFolder={() => { void openFolderWithDialog(() => setSidebarOpen(true)); }}
+        />
         <main className="flex-1 flex overflow-hidden">
           {activeTabId ? (
             <ViewerArea />

@@ -257,3 +257,16 @@ export interface TextResult {
   truncated: boolean;
   size: number;
 }
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  /** このアプリで開ける形式か */
+  supported: boolean;
+}
+
+export interface DirListing {
+  entries: DirEntry[];
+  truncated: boolean;
+}
