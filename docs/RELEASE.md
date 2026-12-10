@@ -111,7 +111,7 @@ git tag -d vX.Y.Z                   # ローカルも削除
 `.github/workflows/release.yml` の Actions ログを確認。よくある原因:
 
 - 署名 secret（`APPLE_CERTIFICATE` など）が設定されていない → 署名なしで build は継続する
-- Rust コンパイルエラー → 先にローカルで `npm run tauri build` が通るか確認
+- Rust コンパイルエラー → 先にローカルで `pnpm tauri build` が通るか確認
 - changelog が空 → 前回タグ以降に `feat:` / `fix:` コミットが無い（`chore:` 等は除外される）
 
 ### リリース body のチェンジログが変
@@ -121,7 +121,7 @@ git tag -d vX.Y.Z                   # ローカルも削除
 ```bash
 task changelog
 # または
-npx git-cliff --unreleased --config cliff.toml
+pnpm dlx git-cliff --unreleased --config cliff.toml
 ```
 
 テンプレートやグループ分けを変更するときは `cliff.toml` を編集してから改めて `task changelog` で確認。

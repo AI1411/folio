@@ -74,13 +74,13 @@ git clone https://github.com/AI1411/quick_viewer.git
 cd quick_viewer
 
 # 依存関係をインストール（ESLint のプラグインが peer 依存を満たさないため、オプションが必要）
-npm install --legacy-peer-deps
+pnpm install
 
 # 開発サーバー起動
-npm run tauri dev
+pnpm tauri dev
 
 # リリースビルド
-npm run tauri build
+pnpm tauri build
 ```
 
 ## 使い方
@@ -112,7 +112,7 @@ npm run tauri build
 
 ```bash
 # フロントエンド（lint・型チェック・テスト。CI と同じ）
-npm run ci
+pnpm run ci
 
 # Rust（整形・clippy・テスト。CI と同じ）
 cargo fmt --manifest-path src-tauri/Cargo.toml --check

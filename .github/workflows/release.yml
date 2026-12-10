@@ -17,10 +17,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
+          cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -31,12 +33,12 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Install frontend dependencies
-        run: npm ci --legacy-peer-deps
+        run: pnpm install --frozen-lockfile
 
       - name: Generate changelog
         id: git-cliff
         run: |
-          CHANGELOG=$(npx --yes --package git-cliff@latest git-cliff --latest --config cliff.toml)
+          CHANGELOG=$(pnpm dlx git-cliff@latest --latest --config cliff.toml)
           {
             echo "content<<GITCLIFF_EOF"
             echo "$CHANGELOG"

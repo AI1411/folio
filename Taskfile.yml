@@ -13,22 +13,22 @@ tasks:
   changelog:
     desc: 次のリリースに入る変更点をプレビュー（git-cliff --unreleased）
     cmds:
-      - npx --yes --package git-cliff@latest git-cliff --unreleased --config cliff.toml
+      - pnpm dlx git-cliff@latest --unreleased --config cliff.toml
 
   bump:patch:
     desc: "patch バージョンを上げて commit + tag（例: 0.1.2 -> 0.1.3）"
     cmds:
-      - npm run version:bump -- patch
+      - pnpm run version:bump -- patch
 
   bump:minor:
     desc: "minor バージョンを上げて commit + tag（例: 0.1.2 -> 0.2.0）"
     cmds:
-      - npm run version:bump -- minor
+      - pnpm run version:bump -- minor
 
   bump:major:
     desc: "major バージョンを上げて commit + tag（例: 0.1.2 -> 1.0.0）"
     cmds:
-      - npm run version:bump -- major
+      - pnpm run version:bump -- major
 
   push:
     desc: commit と tag を origin に push してリリース CI を起動

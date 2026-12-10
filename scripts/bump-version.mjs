@@ -3,7 +3,7 @@ import { execSync } from "child_process";
 
 const type = process.argv[2];
 if (!["patch", "minor", "major"].includes(type)) {
-  console.error("Usage: npm run version:bump -- [patch|minor|major]");
+  console.error("Usage: pnpm run version:bump -- [patch|minor|major]");
   process.exit(1);
 }
 
@@ -58,7 +58,7 @@ console.log("\n🔍 リリース前チェックを実行中...\n");
 
 // lint チェック
 try {
-  execSync("npm run lint", { stdio: "inherit" });
+  execSync("pnpm run lint", { stdio: "inherit" });
   console.log("✔ lint OK");
 } catch {
   console.error("❌ lint に失敗しました。リリースを中止します。");
