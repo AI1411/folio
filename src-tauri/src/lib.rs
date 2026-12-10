@@ -1,14 +1,14 @@
 pub mod csv_commands;
+pub mod dir_commands;
 pub mod file_watcher_commands;
 #[cfg(target_os = "macos")]
 pub mod image_commands;
 #[cfg(target_os = "macos")]
 mod image_engine;
 pub mod markdown_commands;
-pub mod text_commands;
-pub mod dir_commands;
 pub mod pdf_commands;
 pub mod persistence_commands;
+pub mod text_commands;
 pub mod utils;
 pub mod xlsx_commands;
 
@@ -376,7 +376,11 @@ mod tests {
     #[test]
     fn detect_text_by_extension() {
         for name in ["app.log", "data.JSON", "main.rs", "conf.yaml"] {
-            assert_eq!(detect_format(Path::new(name), b"x").unwrap(), "text", "{name}");
+            assert_eq!(
+                detect_format(Path::new(name), b"x").unwrap(),
+                "text",
+                "{name}"
+            );
         }
     }
 

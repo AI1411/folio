@@ -72,8 +72,13 @@ pub fn list_dir(path: String) -> Result<DirListing, String> {
 mod tests {
     use super::*;
 
+    /// テストは並行に走るので、呼び出しごとに別のフォルダを作る
+    /// (同じフォルダを消して作り直すと、他のテストの一覧から項目が抜ける)
     fn make_dir() -> String {
-        let dir = std::env::temp_dir().join(format!("folio-dir-{}", std::process::id()));
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("folio-dir-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::create_dir_all(dir.join("Alpha")).unwrap();

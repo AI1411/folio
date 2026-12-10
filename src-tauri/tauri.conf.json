@@ -55,7 +55,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJCMUY3RDQ3QjRDODM2OEQKUldTTk5zaTBSMzBmSy9nVm9tVFNSNzZxdHJscUdQNlMrNW4rakUxQW82RjN6OWxBUkxaYWFDcnEK",
       "endpoints": [
-        "https://github.com/AI1411/quick_viewer/releases/latest/download/latest.json"
+        "https://github.com/AI1411/folio/releases/latest/download/latest.json"
       ]
     }
   },
