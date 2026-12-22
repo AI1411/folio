@@ -282,6 +282,10 @@ mark[data-search-match] {
   border-radius: 2px;
 }
 mark[data-current] { background-color: #f59e0b; }
+.text-viewer .line[data-target-line] {
+  background-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .text-viewer mark { scroll-margin-inline: 4em; }
 .text-viewer .line::before {
   counter-increment: ln;

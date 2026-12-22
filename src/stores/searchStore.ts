@@ -17,7 +17,7 @@ export interface PdfMatch {
   matchIndexOnPage: number;
 }
 
-/** フォルダ内検索の結果から開いた場所 */
+/** フォルダ内検索の結果や、行番号の指定で開いた場所 */
 export interface SearchJump {
   filePath: string;
   place: HitPlace;
@@ -43,6 +43,8 @@ interface SearchStore {
   setOptions: (options: SearchOptions) => void;
   /** 検索バーを開き、指定した場所の一致へ移動する */
   jumpTo: (jump: SearchJump, query: string, options: SearchOptions) => void;
+  /** 検索はせずに、指定した行 (0 始まり) へ移動する。検索中なら終える */
+  goToLine: (filePath: string, line: number) => void;
   /** 各 set*Matches の index は、最初に指す一致の番号 */
   setMatchCount: (count: number, index?: number) => void;
   setCellMatches: (matches: CellMatch[], index?: number) => void;
@@ -68,6 +70,10 @@ export const useSearchStore = create<SearchStore>((set, get) => ({
   setOptions: (options) => set({ options, currentMatchIndex: 0, jump: null }),
   jumpTo: (jump, query, options) =>
     set((s) => ({ isOpen: true, query, options, jump, jumpSeq: s.jumpSeq + 1 })),
+  goToLine: (filePath, line) => {
+    get().close();
+    set((s) => ({ jump: { filePath, place: { kind: "line", line } }, jumpSeq: s.jumpSeq + 1 }));
+  },
   setMatchCount: (matchCount, index = 0) => set({ matchCount, currentMatchIndex: index }),
   setCellMatches: (cellMatches, index = 0) =>
     set({ cellMatches, matchCount: cellMatches.length, currentMatchIndex: index }),

@@ -15,6 +15,8 @@ use crate::utils::{assert_regular_file, catch_panic, decode_file};
 
 /// 検索するファイル数の上限
 const MAX_FILES: usize = 5_000;
+/// 名前で探すときに返すファイル数の上限。中身は読まないので、検索より多くてよい
+const MAX_LISTED_FILES: usize = 50_000;
 /// 1 ファイルから返す件数の上限。src/lib/folderSearch.ts の MAX_HITS_PER_FILE と揃える
 const MAX_HITS: usize = 200;
 /// これより大きいファイルは、検索のたびに全体を読むと重いので対象にしない
@@ -119,8 +121,9 @@ fn snippet(regex: &Regex, text: &str) -> Option<(String, String, String)> {
     ))
 }
 
-/// サイドバーと同じ順 (フォルダが先、名前順) に集める。上限に達したら false を返す
-fn collect_files(root: &Path, dir: &Path, files: &mut Vec<SearchFile>) -> bool {
+/// 下の階層まで含め、開ける形式のファイルをサイドバーと同じ順 (フォルダが先、名前順) に
+/// 1 つずつ visit へパスと形式で渡す。visit が false を返したらそこでやめ、false を返す
+fn walk_files(dir: &Path, visit: &mut impl FnMut(&Path, String) -> bool) -> bool {
     // 権限のないフォルダなどは飛ばす
     let Ok(read) = fs::read_dir(dir) else {
         return true;
@@ -141,29 +144,44 @@ fn collect_files(root: &Path, dir: &Path, files: &mut Vec<SearchFile>) -> bool {
                 dirs.push((name.to_lowercase(), entry.path()));
             }
         } else {
-            found.push((name.to_lowercase(), entry.path()));
+            found.push((name.to_lowercase(), entry.path(), file_type.is_file()));
         }
     }
     dirs.sort();
     found.sort();
     for (_, path) in dirs {
-        if !collect_files(root, &path, files) {
+        if !walk_files(&path, visit) {
             return false;
         }
     }
-    for (_, path) in found {
+    for (_, path, is_file) in found {
         let Ok(format) = crate::detect_format(&path, &[]) else {
             continue;
         };
+        // リンクは、リンク先がファイルのときだけ対象にする
+        if (is_file || path.is_file()) && !visit(&path, format) {
+            return false;
+        }
+    }
+    true
+}
+
+fn relative_to(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// 検索の対象になるファイルを集める。上限に達したら false を返す
+fn collect_files(root: &Path, files: &mut Vec<SearchFile>) -> bool {
+    walk_files(root, &mut |path, format| {
         if format == "image" {
-            continue;
+            return true;
         }
-        let Ok(meta) = fs::metadata(&path) else {
-            continue;
+        let Ok(meta) = fs::metadata(path) else {
+            return true;
         };
-        if !meta.is_file() {
-            continue;
-        }
         if files.len() >= MAX_FILES {
             return false;
         }
@@ -173,18 +191,43 @@ fn collect_files(root: &Path, dir: &Path, files: &mut Vec<SearchFile>) -> bool {
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64);
         files.push(SearchFile {
-            relative: path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .into_owned(),
+            relative: relative_to(root, path),
             path: path.to_string_lossy().into_owned(),
             format,
             size: meta.len(),
             modified,
         });
-    }
-    true
+        true
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct FolderFileList {
+    /// フォルダからの相対パス
+    pub files: Vec<String>,
+    /// ファイルが多すぎて、先頭の MAX_LISTED_FILES 件だけを返した
+    pub truncated: bool,
+}
+
+/// 名前で探して開くために、開ける形式のファイルを下の階層まで含めて返す。
+#[tauri::command(async)]
+pub fn list_folder_files(root: String) -> Result<FolderFileList, String> {
+    catch_panic(move || {
+        let root = Path::new(&root);
+        fs::read_dir(root).map_err(|e| e.to_string())?;
+        let mut files = Vec::new();
+        let complete = walk_files(root, &mut |path, _| {
+            if files.len() >= MAX_LISTED_FILES {
+                return false;
+            }
+            files.push(relative_to(root, path));
+            true
+        });
+        Ok(FolderFileList {
+            files,
+            truncated: !complete,
+        })
+    })
 }
 
 fn search_regex(query: &str, use_regex: bool, case_sensitive: bool) -> Result<Regex, String> {
@@ -207,7 +250,7 @@ pub fn list_search_files(
         let root = Path::new(&root);
         fs::read_dir(root).map_err(|e| e.to_string())?;
         let mut files = Vec::new();
-        let complete = collect_files(root, root, &mut files);
+        let complete = collect_files(root, &mut files);
         Ok(SearchFileList {
             files,
             truncated: !complete,
@@ -352,6 +395,19 @@ mod tests {
             write(&dir, name, b"x");
         }
         assert_eq!(list(&dir), ["sub/deep/c.pdf", "a.md", "b.csv"]);
+    }
+
+    #[test]
+    fn folder_files_include_images_but_not_unsupported_ones() {
+        let dir = temp_dir();
+        for name in ["b.csv", "sub/photo.png", "app.exe", "node_modules/a.js"] {
+            write(&dir, name, b"x");
+        }
+        let root = dir.to_string_lossy().into_owned();
+        let list = list_folder_files(root.clone()).unwrap();
+        assert_eq!(list.files, ["sub/photo.png", "b.csv"]);
+        assert!(!list.truncated);
+        assert!(list_folder_files(format!("{root}/none")).is_err());
     }
 
     #[cfg(unix)]

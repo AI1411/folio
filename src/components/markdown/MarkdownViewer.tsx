@@ -19,6 +19,17 @@ interface MarkdownViewerProps {
   isActive?: boolean;
 }
 
+/** offset の文字がある行の下端までの高さ。折り返しで行の高さがそろわないので、同じ幅の入力欄に入れて測る */
+function heightBefore(el: HTMLTextAreaElement, offset: number): number {
+  const probe = el.cloneNode() as HTMLTextAreaElement;
+  probe.value = el.value.slice(0, offset);
+  probe.style.cssText += `;position:absolute;visibility:hidden;overflow:hidden;height:0;width:${el.clientWidth}px`;
+  el.after(probe);
+  const height = probe.scrollHeight;
+  probe.remove();
+  return height;
+}
+
 export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownViewerProps) {
   const tab = useMarkdownStore((s) => s.tabs[tabId]);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -70,10 +81,12 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
     return () => clearTimeout(timer);
   }, [tab?.editContent, tab?.data?.raw, tab?.viewMode, tabId]);
 
-  // ソース表示には検索の目印を付けられないので、フォルダ内検索で選んだ箇所を選択状態にする
   const jumpSeq = useSearchStore((s) => s.jumpSeq);
   const selectedSeqRef = useRef(0);
-  const sourceShown = tab?.viewMode === "source" && Boolean(tab.data) && !tab.isLoading;
+  const loaded = Boolean(tab?.data) && !tab?.isLoading;
+  const sourceShown = tab?.viewMode === "source" && loaded;
+
+  // ソース表示には検索の目印を付けられないので、フォルダ内検索で選んだ箇所や指定した行を選択状態にする
   useEffect(() => {
     const el = sourceRef.current;
     if (!isActive || !sourceShown || !el || selectedSeqRef.current === jumpSeq) return;
@@ -86,8 +99,10 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
     const found = buildRegex(query, options)?.exec(lines[line]);
     const start = lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + (found?.index ?? 0);
     el.focus();
-    el.setSelectionRange(start, start + (found?.[0].length ?? 0));
-    el.scrollTop = (line / lines.length) * el.scrollHeight - el.clientHeight / 2;
+    el.setSelectionRange(start, start + (query ? (found?.[0].length ?? 0) : lines[line].length));
+    el.scrollTop = heightBefore(el, start) - el.clientHeight / 2;
+    // 残しておくと、プレビューに戻した後の再読み込みで、またソース表示に切り替わる
+    if (!query) useSearchStore.setState({ jump: null });
   }, [isActive, sourceShown, jumpSeq, filePath]);
 
   function handleScroll() {
@@ -121,6 +136,12 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
     }
     setViewMode(tabId, mode);
   }
+
+  // プレビューには行番号がないので、行番号で開いたときはソース表示に切り替える
+  useEffect(() => {
+    if (!isActive || !loaded || sourceShown || useSearchStore.getState().query) return;
+    if (jumpPlace(filePath, "line")) handleViewModeChange("source");
+  });
 
   function handleContentChange(content: string) {
     const { setEditContent, setDirty } = useMarkdownStore.getState();
