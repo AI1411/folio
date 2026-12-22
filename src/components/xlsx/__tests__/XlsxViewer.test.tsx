@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { XlsxViewer } from "../XlsxViewer";
 import { useXlsxStore } from "../../../stores/xlsxStore";
 import type { XlsxInfo, XlsxSheetData } from "../../../types";
@@ -38,6 +39,8 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn(() => Promise.resolve()) }));
+
 beforeEach(() => {
   useXlsxStore.setState({ tabs: {} });
 });
@@ -68,5 +71,21 @@ describe("XlsxViewer", () => {
 
     render(<XlsxViewer tabId="t3" filePath="/bad.xlsx" />);
     expect(await screen.findByText(/エラー:/)).toBeInTheDocument();
+  });
+
+  it("右クリックした行を、固定した見出し行の列名でコピーする", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
+    render(<XlsxViewer tabId="t4" filePath="/test.xlsx" />);
+
+    fireEvent.contextMenu(await screen.findByText("Alice"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "1 行を SQL の INSERT 文でコピー" }));
+    });
+
+    expect(writeText).toHaveBeenCalledWith(
+      `INSERT INTO "Sheet1" ("Name", "Age") VALUES\n  ('Alice', 30);`
+    );
+    vi.restoreAllMocks();
   });
 });

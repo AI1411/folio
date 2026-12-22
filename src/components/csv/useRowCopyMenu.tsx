@@ -1,0 +1,71 @@
+import { useCallback, useState } from "react";
+import type React from "react";
+import { ContextMenu } from "../ContextMenu";
+import type { SelectedCell } from "../../stores/csvStore";
+import { showError, showInfo } from "../../stores/toastStore";
+import { copyText } from "../../lib/clipboard";
+import { formatRows, ROW_FORMATS } from "../../lib/rowFormats";
+import type { CopyTable, RowFormat } from "../../lib/rowFormats";
+
+interface RowCopyMenuOptions {
+  columnCount: number;
+  selectedAnchor: SelectedCell | null;
+  selectedFocus: SelectedCell | null;
+  onSelect: (anchor: SelectedCell, focus: SelectedCell) => void;
+  /** first 行目から last 行目まで (表示順、0 始まり、両端を含む) をコピー用の表にする */
+  loadTable: (first: number, last: number) => CopyTable | Promise<CopyTable>;
+}
+
+/** 行を右クリックしたときに、選択中の行を別の形式でコピーするメニューを出す */
+export function useRowCopyMenu({
+  columnCount,
+  selectedAnchor,
+  selectedFocus,
+  onSelect,
+  loadTable,
+}: RowCopyMenuOptions) {
+  const [menu, setMenu] = useState<{ x: number; y: number; first: number; last: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const onRowContextMenu = (row: number, e: React.MouseEvent) => {
+    let first = row;
+    let last = row;
+    if (selectedAnchor) {
+      const focus = selectedFocus ?? selectedAnchor;
+      const top = Math.min(selectedAnchor.row, focus.row);
+      const bottom = Math.max(selectedAnchor.row, focus.row);
+      if (row >= top && row <= bottom) {
+        first = top;
+        last = bottom;
+      }
+    }
+    // コピーするのは行全体なので、選択の表示も行全体に広げる
+    onSelect({ row: first, col: 0 }, { row: last, col: columnCount - 1 });
+    setMenu({ x: e.clientX, y: e.clientY, first, last });
+  };
+
+  const copy = async (first: number, last: number, format: RowFormat, label: string) => {
+    try {
+      const table = await loadTable(first, last);
+      await copyText(formatRows(table, format));
+      const header = table.headerRow === null ? "" : `（列名は ${table.headerRow} 行目）`;
+      showInfo(`${table.rows.length.toLocaleString()} 行を ${label}でコピーしました${header}`);
+    } catch (err) {
+      showError(`行のコピーに失敗しました: ${String(err)}`);
+    }
+  };
+
+  const rowCopyMenu = menu && (
+    <ContextMenu
+      x={menu.x}
+      y={menu.y}
+      items={ROW_FORMATS.map(({ id, label }) => ({
+        label: `${(menu.last - menu.first + 1).toLocaleString()} 行を ${label}でコピー`,
+        onClick: () => void copy(menu.first, menu.last, id, label),
+      }))}
+      onClose={closeMenu}
+    />
+  );
+
+  return { onRowContextMenu, rowCopyMenu };
+}
