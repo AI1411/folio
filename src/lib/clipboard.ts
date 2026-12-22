@@ -1,6 +1,6 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 
-/** 文字列をクリップボードに書き込む */
-export function copyText(text: string): Promise<void> {
-  return writeText(text);
+/** WebView の navigator.clipboard は、クリックから時間が経つと拒否されるので使わない */
+export async function copyText(text: string): Promise<void> {
+  await writeText(text);
 }

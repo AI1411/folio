@@ -4,12 +4,14 @@ import { useCsvStore } from "../../stores/csvStore";
 import { useSearchStore } from "../../stores/searchStore";
 import { showError } from "../../stores/toastStore";
 import { csvDelimiter } from "../../lib/csvDelimiter";
+import { csvCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import type { CellMatch } from "../../stores/searchStore";
 import { VirtualTable, ROW_HEIGHT } from "./VirtualTable";
 import { FilterPopover } from "./FilterPopover";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
 import { StatusBar } from "./StatusBar";
+import { useRowCopyMenu } from "./useRowCopyMenu";
 import type { CsvData, CsvChunk, FilterCondition, ScrollPosition } from "../../types";
 import type React from "react";
 
@@ -350,6 +352,28 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
     tabState?.filteredSourceRows,
   ]);
 
+  const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
+    columnCount: tabState?.data?.headers.length ?? 0,
+    selectedAnchor: tabState?.selectedAnchor ?? null,
+    selectedFocus: tabState?.selectedFocus ?? null,
+    onSelect: (anchor, focus) => useCsvStore.getState().setSelection(tabId, anchor, focus),
+    loadTable: async (first, last) => {
+      let rows = displayRows.slice(first, last + 1);
+      const isPartial = !tabState?.sortedRows && !tabState?.filteredRows;
+      if (isPartial && last >= displayRows.length) {
+        const chunk = await invoke<CsvChunk>("read_csv_chunk", {
+          path: filePath,
+          delimiter: csvDelimiter(filePath),
+          offset: first,
+          limit: last - first + 1,
+        });
+        rows = chunk.rows;
+      }
+      const fileName = filePath.split(/[\\/]/).pop() ?? "";
+      return csvCopyTable(tabState?.data?.headers ?? [], rows, fileName.replace(/\.[^.]+$/, ""));
+    },
+  });
+
   // 検索ハイライト（Rust search_csv で全行検索）
   const searchIsOpen = useSearchStore((s) => s.isOpen);
   const searchQuery = useSearchStore((s) => s.query);
@@ -574,6 +598,7 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
         }
         onPinToggle={handlePinToggle}
         onCellClick={handleCellClick}
+        onRowContextMenu={onRowContextMenu}
         onScrollEnd={handleScrollEnd}
         onFilterClick={handleFilterClick}
         getCellStyle={getCellStyleSearch}
@@ -581,6 +606,8 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
         initialScroll={tabState.scroll}
         onScrollKeep={keepScroll}
       />
+
+      {rowCopyMenu}
 
       {/* ステータスバー */}
       <StatusBar
