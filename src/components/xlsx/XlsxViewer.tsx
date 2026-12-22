@@ -4,12 +4,15 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { VirtualTable } from "../csv/VirtualTable";
 import { FilterPopover } from "../csv/FilterPopover";
 import { ActiveFiltersBar } from "../csv/ActiveFiltersBar";
+import { useRowCopyMenu } from "../csv/useRowCopyMenu";
 import { SheetTabs } from "./SheetTabs";
 import { getCellStyleByType } from "./CellFormatter";
 import { useXlsxStore } from "../../stores/xlsxStore";
 import { useSearchStore } from "../../stores/searchStore";
 import { showError } from "../../stores/toastStore";
 import { buildRegex } from "../../lib/searchHighlight";
+import { columnLetter } from "../../lib/columnLetter";
+import { xlsxCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { compareForSort } from "../../lib/compareCellValues";
 import type { CellMatch } from "../../stores/searchStore";
@@ -27,17 +30,6 @@ interface XlsxViewerProps {
   tabId: string;
   filePath: string;
   isActive?: boolean;
-}
-
-function colLetter(index: number): string {
-  let result = "";
-  let n = index + 1;
-  while (n > 0) {
-    const rem = (n - 1) % 26;
-    result = String.fromCharCode(65 + rem) + result;
-    n = Math.floor((n - 1) / 26);
-  }
-  return result;
 }
 
 function matchesFilter(value: string, cond: FilterCondition): boolean {
@@ -118,7 +110,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
 
   const headers = useMemo((): string[] => {
     const cols = tab?.sheetData?.loaded_cols ?? tab?.sheetData?.total_cols ?? 0;
-    return Array.from({ length: cols }, (_, i) => colLetter(i));
+    return Array.from({ length: cols }, (_, i) => columnLetter(i));
   }, [tab?.sheetData?.loaded_cols, tab?.sheetData?.total_cols]);
 
   const filters = useMemo(() => tab?.filters ?? [], [tab?.filters]);
@@ -294,6 +286,20 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     [tabId, tab?.selectedAnchor]
   );
 
+  const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
+    columnCount: headers.length,
+    selectedAnchor: tab?.selectedAnchor ?? null,
+    selectedFocus: tab?.selectedFocus ?? null,
+    onSelect: (anchor, focus) => useXlsxStore.getState().setSelection(tabId, anchor, focus),
+    loadTable: (first, last) =>
+      xlsxCopyTable({
+        sheetRows: tab?.sheetData?.rows ?? [],
+        freezeRows: tab?.sheetData?.freeze_pane.rows ?? 0,
+        rowNumbers: rowNumbers.slice(first, last + 1),
+        name: tab?.activeSheetName ?? "",
+      }),
+  });
+
   const handleFilterClick = useCallback(
     (colIndex: number, anchorRect: DOMRect) => {
       setFilterPopover({ column: headers[colIndex], columnIndex: colIndex, anchorRect });
@@ -429,6 +435,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         onSort={handleSort}
         onColumnResize={handleColumnResize}
         onCellClick={handleCellClick}
+        onRowContextMenu={onRowContextMenu}
         frozenRows={frozenDisplayRows}
         frozenRowCount={freezeRowCount}
         getCellStyle={getCellStyleComposed}
@@ -438,6 +445,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         initialScroll={tab.scroll}
         onScrollKeep={keepScroll}
       />
+      {rowCopyMenu}
       {filterPopover && (
         <FilterPopover
           column={filterPopover.column}
