@@ -7,6 +7,14 @@ export interface FileInfo {
   size: number;
 }
 
+/** Finder や folio コマンドから届く、開く対象 (Rust の cli.rs に対応) */
+export interface OpenRequest {
+  path: string;
+  /** 1 始まりの行番号 */
+  line: number | null;
+  temporary: boolean;
+}
+
 // Rust の CsvMeta に対応
 export interface CsvMeta {
   total_rows: number;

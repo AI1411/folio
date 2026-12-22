@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useSettingsStore, type Theme, type CsvSettings, type PdfSettings, type MarkdownSettings } from "../stores/settingsStore";
+import { installCli, isCliInstalled } from "../lib/cliCommands";
+import { errorMessage } from "../lib/errorUtils";
+import { showError } from "../stores/toastStore";
 
 type TabId = "general" | "csv" | "pdf" | "markdown";
 
@@ -30,6 +33,46 @@ function SettingRow({ label, children }: { label: string; children: React.ReactN
       <label className="text-sm" style={{ color: "var(--text-primary)" }}>{label}</label>
       {children}
     </div>
+  );
+}
+
+function CliInstallRow() {
+  const [status, setStatus] = useState<"unknown" | "missing" | "installing" | "installed">("unknown");
+
+  useEffect(() => {
+    let cancelled = false;
+    isCliInstalled()
+      .then((installed) => !cancelled && setStatus(installed ? "installed" : "missing"))
+      .catch(() => !cancelled && setStatus("missing"));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const install = async () => {
+    setStatus("installing");
+    try {
+      setStatus((await installCli()) ? "installed" : "missing");
+    } catch (err) {
+      setStatus("missing");
+      showError(`folio コマンドをインストールできませんでした: ${errorMessage(err)}`);
+    }
+  };
+
+  return (
+    <SettingRow label="ターミナルの folio コマンド">
+      {status === "installed" ? (
+        <span className="text-sm" style={{ color: "var(--text-secondary)" }}>インストール済み</span>
+      ) : (
+        <button
+          onClick={() => { void install(); }}
+          disabled={status !== "missing"}
+          style={{ ...selectStyle, opacity: status === "missing" ? 1 : 0.6 }}
+        >
+          {status === "installing" ? "インストール中…" : "インストール"}
+        </button>
+      )}
+    </SettingRow>
   );
 }
 
@@ -159,6 +202,7 @@ export function SettingsDialog({ onClose }: Props) {
                     <option value="Georgia, serif">Georgia</option>
                   </select>
                 </SettingRow>
+                <CliInstallRow />
               </>
             )}
 

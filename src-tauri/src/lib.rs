@@ -1,3 +1,5 @@
+pub mod cli;
+pub mod cli_install_commands;
 pub mod csv_commands;
 pub mod dir_commands;
 pub mod file_watcher_commands;
@@ -22,7 +24,7 @@ use tauri::{AppHandle, Emitter, Manager};
 /// Paths from Finder / `open -a` that arrived before the webview was ready.
 struct PendingOpenPaths {
     ready: bool,
-    paths: Vec<String>,
+    requests: Vec<cli::OpenRequest>,
 }
 
 fn urls_to_paths(urls: Vec<tauri::Url>) -> Vec<String> {
@@ -36,8 +38,8 @@ fn urls_to_paths(urls: Vec<tauri::Url>) -> Vec<String> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
-fn emit_or_buffer_open_paths(app: &AppHandle, paths: Vec<String>) {
-    if paths.is_empty() {
+fn emit_or_buffer_open_paths(app: &AppHandle, requests: Vec<cli::OpenRequest>) {
+    if requests.is_empty() {
         return;
     }
     let pending = app.state::<Mutex<PendingOpenPaths>>();
@@ -47,23 +49,24 @@ fn emit_or_buffer_open_paths(app: &AppHandle, paths: Vec<String>) {
     };
     if state.ready {
         drop(state);
-        let _ = app.emit("open-paths", paths);
+        let _ = app.emit("open-paths", requests);
     } else {
-        state.paths.extend(paths);
+        state.requests.extend(requests);
     }
 }
 
 /// Called once the frontend has subscribed to `open-paths`.
 #[tauri::command]
 fn frontend_ready(app: AppHandle) -> Result<(), String> {
-    let paths = {
+    let requests = {
         let pending = app.state::<Mutex<PendingOpenPaths>>();
         let mut state = pending.lock().map_err(|e| e.to_string())?;
         state.ready = true;
-        std::mem::take(&mut state.paths)
+        std::mem::take(&mut state.requests)
     };
-    if !paths.is_empty() {
-        app.emit("open-paths", paths).map_err(|e| e.to_string())?;
+    if !requests.is_empty() {
+        app.emit("open-paths", requests)
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -262,11 +265,13 @@ pub fn run() {
         .manage(csv_commands::CsvCache::default())
         .manage(Mutex::new(PendingOpenPaths {
             ready: false,
-            paths: Vec::new(),
+            requests: Vec::new(),
         }))
         .invoke_handler(tauri::generate_handler![
             open_file,
             frontend_ready,
+            cli_install_commands::is_cli_installed,
+            cli_install_commands::install_cli,
             csv_commands::detect_encoding,
             csv_commands::read_csv,
             csv_commands::read_csv_chunk,
@@ -314,7 +319,7 @@ pub fn run() {
         .run(|app, event| {
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
             if let tauri::RunEvent::Opened { urls } = event {
-                emit_or_buffer_open_paths(app, urls_to_paths(urls));
+                emit_or_buffer_open_paths(app, cli::expand_requests(urls_to_paths(urls)));
             } else {
                 let _ = app;
             }
@@ -404,6 +409,10 @@ mod tests {
         let lib = include_str!("lib.rs").replace(&format!("{sync_command}fn frontend_ready"), "");
         for (name, src) in [
             ("lib.rs", lib.as_str()),
+            (
+                "cli_install_commands.rs",
+                include_str!("cli_install_commands.rs"),
+            ),
             ("csv_commands.rs", include_str!("csv_commands.rs")),
             ("pdf_commands.rs", include_str!("pdf_commands.rs")),
             ("markdown_commands.rs", include_str!("markdown_commands.rs")),

@@ -16,6 +16,7 @@ import { QuickOpen } from "./components/QuickOpen";
 import { RecentFilesMenu } from "./components/RecentFilesMenu";
 import { openFile, showOpenDialog, showOpenFolderDialog } from "./lib/fileCommands";
 import { isDirectory } from "./lib/dirCommands";
+import { supportsLine } from "./lib/quickOpen";
 import { useFolderStore } from "./stores/folderStore";
 import { confirmCloseDirtyTabs, confirmUnsaved } from "./lib/confirmUnsaved";
 import { reloadTabFromDisk } from "./lib/tabActions";
@@ -29,6 +30,7 @@ import {
   showInfo,
 } from "./stores";
 import type { RecentFile } from "./stores";
+import type { OpenRequest } from "./types";
 import { Toast } from "./components/Toast";
 import { errorMessage } from "./lib/errorUtils";
 import { useShortcuts } from "./hooks/useShortcuts";
@@ -42,7 +44,9 @@ async function handleOpenPath(
   path: string,
   addTab: ReturnType<typeof useTabStore.getState>["addTab"],
   setActiveTab: ReturnType<typeof useTabStore.getState>["setActiveTab"],
-  onFolderOpened?: () => void
+  onFolderOpened?: () => void,
+  /** 標準入力を保存したファイルなど、後で消えるもの。「最近のファイル」に残さない */
+  temporary = false
 ) {
   try {
     // フォルダなら、サイドバーにツリーとして開く
@@ -69,6 +73,7 @@ async function handleOpenPath(
       });
       setActiveTab(id);
     }
+    if (temporary) return;
     useRecentFilesStore.getState().addRecentFile({
       path: info.path,
       name: info.name,
@@ -93,12 +98,16 @@ async function openFolderWithDialog(onOpened: () => void) {
   }
 }
 
+function isShown(path: string): boolean {
+  const { tabs, activeTabId } = useTabStore.getState();
+  return tabs.find((t) => t.id === activeTabId)?.filePath === path;
+}
+
 /** ファイルを開く。開けなかったときや、開く間に別のタブへ移ったときは false を返す */
 async function openAndShow(path: string): Promise<boolean> {
   const { addTab, setActiveTab } = useTabStore.getState();
   await handleOpenPath(path, addTab, setActiveTab);
-  const { tabs, activeTabId } = useTabStore.getState();
-  return tabs.find((t) => t.id === activeTabId)?.filePath === path;
+  return isShown(path);
 }
 
 /** ファイルを開き、line (0 始まり) があればその行へ移動する */
@@ -328,23 +337,27 @@ function App() {
     };
   }, []);
 
-  // Finder / `open -a` 経由のファイルオープン（起動時バッファ＋実行中イベント）
+  // Finder / `open -a` / folio コマンド経由のファイルオープン（起動時バッファ＋実行中イベント）
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
 
-    const openPaths = (paths: string[]) => {
+    // 指定した順にタブを並べ、最後のものを表示する
+    const openRequests = async (requests: OpenRequest[]) => {
       const { addTab, setActiveTab } = useTabStore.getState();
-      for (const path of paths) {
-        void handleOpenPath(path, addTab, setActiveTab, () => setSidebarOpen(true));
+      for (const { path, line, temporary } of requests) {
+        await handleOpenPath(path, addTab, setActiveTab, () => setSidebarOpen(true), temporary);
+        if (line !== null && supportsLine(path) && isShown(path)) {
+          useSearchStore.getState().goToLine(path, Math.max(line - 1, 0));
+        }
       }
     };
 
     (async () => {
       try {
-        const un = await listen<string[]>("open-paths", (event) => {
+        const un = await listen<OpenRequest[]>("open-paths", (event) => {
           if (cancelled) return;
-          openPaths(event.payload ?? []);
+          void openRequests(event.payload ?? []);
         });
         if (cancelled) {
           un();
