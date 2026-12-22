@@ -677,7 +677,7 @@ fn export_cell_string(data: &Data) -> String {
     }
 }
 
-fn column_letters(index: usize) -> String {
+pub(crate) fn column_letters(index: usize) -> String {
     let mut result = String::new();
     let mut n = index + 1;
     while n > 0 {
@@ -754,6 +754,70 @@ pub(crate) fn search_xlsx(
         Some(e) if !read_any => Err(e),
         _ => Ok(found),
     }
+}
+
+/// シートのうち値のあるセル。位置は使用範囲の左上から数え、行、列の順に並べる
+pub(crate) struct SheetCells {
+    pub cells: Vec<(usize, usize, XlsxCell)>,
+    pub rows: usize,
+    pub cols: usize,
+    /// ビューアで固定表示する行数
+    pub frozen_rows: usize,
+}
+
+/// 値のあるセルをすべて読む。表示用の上限 (MAX_DISPLAY_*) は掛けない。
+/// `keep_going` が false を返したら中断し、None を返す。
+pub(crate) fn read_sheet_cells(
+    path: &str,
+    sheet_name: &str,
+    keep_going: impl Fn() -> bool,
+) -> Result<Option<SheetCells>, String> {
+    let mut workbook: Workbook =
+        open_workbook(path).map_err(|e: calamine::XlsxError| e.to_string())?;
+    let formats = load_styles(path).unwrap_or_default();
+    let (cell_xf_map, freeze) = load_sheet_file_map(path)
+        .get(sheet_name)
+        .and_then(|file| load_sheet_xml(path, file).ok())
+        .unwrap_or_default();
+
+    let mut cells = Vec::new();
+    let (mut row_start, mut col_start) = (usize::MAX, usize::MAX);
+    let (mut row_end, mut col_end) = (0, 0);
+    let mut reader = workbook
+        .worksheet_cells_reader(sheet_name)
+        .map_err(|e| e.to_string())?;
+    while let Some(cell) = reader.next_cell().map_err(|e| e.to_string())? {
+        if cells.len() % 4096 == 0 && !keep_going() {
+            return Ok(None);
+        }
+        if matches!(cell.get_value(), DataRef::Empty) {
+            continue;
+        }
+        let position = cell.get_position();
+        let format_code = cell_xf_map
+            .get(&position)
+            .and_then(|xf| formats.get(xf))
+            .cloned();
+        let (row, col) = (position.0 as usize, position.1 as usize);
+        row_start = row_start.min(row);
+        col_start = col_start.min(col);
+        row_end = row_end.max(row + 1);
+        col_end = col_end.max(col + 1);
+        let value = convert_cell(&Data::from(cell.get_value().clone()), format_code);
+        cells.push((row, col, value));
+    }
+    for (row, col, _) in &mut cells {
+        *row -= row_start;
+        *col -= col_start;
+    }
+    cells.sort_by_key(|(row, col, _)| (*row, *col));
+    let rows = row_end.saturating_sub(row_start);
+    Ok(Some(SheetCells {
+        cells,
+        rows,
+        cols: col_end.saturating_sub(col_start),
+        frozen_rows: (freeze.rows.min(MAX_FREEZE_ROWS) as usize).min(rows),
+    }))
 }
 
 // ── Tauri コマンド ────────────────────────────────────────
@@ -877,7 +941,7 @@ pub fn export_xlsx_sheet_as_csv(
 // ── テスト ────────────────────────────────────────────────
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use calamine::{ExcelDateTime, ExcelDateTimeType};
 
@@ -1094,7 +1158,11 @@ mod tests {
         assert_eq!(parse_cell_ref("AAAAAAAAAA1"), None);
     }
 
-    fn write_test_xlsx(name: &str, cell_xfs: &str, sheet_body: &str) -> std::path::PathBuf {
+    pub(crate) fn write_test_xlsx(
+        name: &str,
+        cell_xfs: &str,
+        sheet_body: &str,
+    ) -> std::path::PathBuf {
         use std::io::Write;
         use zip::write::SimpleFileOptions;
         let path = std::env::temp_dir().join(format!("qv_{}_{}.xlsx", name, std::process::id()));

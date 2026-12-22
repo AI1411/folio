@@ -9,6 +9,7 @@ pub mod markdown_commands;
 pub mod pdf_commands;
 pub mod persistence_commands;
 pub mod search_commands;
+pub mod sql_commands;
 pub mod text_commands;
 pub mod utils;
 pub mod xlsx_commands;
@@ -259,6 +260,7 @@ pub fn run() {
             std::collections::HashMap::new(),
         )))
         .manage(csv_commands::CsvCache::default())
+        .manage(sql_commands::SqlState::default())
         .manage(Mutex::new(PendingOpenPaths {
             ready: false,
             paths: Vec::new(),
@@ -287,6 +289,11 @@ pub fn run() {
             dir_commands::is_directory,
             search_commands::list_search_files,
             search_commands::search_file,
+            sql_commands::sql_tables,
+            sql_commands::sql_columns,
+            sql_commands::run_sql,
+            sql_commands::export_sql,
+            sql_commands::cancel_sql,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,
             xlsx_commands::export_xlsx_sheet_as_csv,
@@ -409,6 +416,7 @@ mod tests {
             ("dir_commands.rs", include_str!("dir_commands.rs")),
             ("search_commands.rs", include_str!("search_commands.rs")),
             ("xlsx_commands.rs", include_str!("xlsx_commands.rs")),
+            ("sql_commands.rs", include_str!("sql_commands.rs")),
             (
                 "persistence_commands.rs",
                 include_str!("persistence_commands.rs"),

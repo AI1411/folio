@@ -34,6 +34,8 @@ import { useShortcuts } from "./hooks/useShortcuts";
 import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
+import { SqlPanel } from "./components/sql/SqlPanel";
+import { isTableTab, useSqlStore } from "./stores/sqlStore";
 import { useImageStore } from "./stores/imageStore";
 import "./App.css";
 
@@ -112,6 +114,12 @@ async function openFileWithDialog() {
   }
 }
 
+function toggleSqlPanel() {
+  const { isOpen, open, close } = useSqlStore.getState();
+  if (isOpen) close();
+  else open();
+}
+
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("files");
@@ -120,6 +128,8 @@ function App() {
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [reloadQueue, setReloadQueue] = useState<PendingReload[]>([]);
   const activeTabId = useTabStore((state) => state.activeTabId);
+  const sqlOpen = useSqlStore((state) => state.isOpen);
+  const hasTable = useTabStore((state) => state.tabs.some(isTableTab));
   const batchOpen = useImageStore((state) => state.batchPaths !== null);
   const openTabIds = useTabStore((state) => state.tabs.map((t) => t.id).join("\n"));
   const pendingReload = nextReload(reloadQueue, openTabIds.split("\n"));
@@ -273,6 +283,7 @@ function App() {
       setSidebarMode("search");
       setSearchFocusSeq((n) => n + 1);
     },
+    "cmd+shift+e": toggleSqlPanel,
     "cmd+g": () => {
       const { isOpen, nextMatch } = useSearchStore.getState();
       if (isOpen) nextMatch();
@@ -357,7 +368,10 @@ function App() {
       className="flex flex-col h-full"
       style={{ color: "var(--text-primary)" }}
     >
-      <TitleBar onRecentClick={() => setRecentMenuOpen((prev) => !prev)}>
+      <TitleBar
+        onRecentClick={() => setRecentMenuOpen((prev) => !prev)}
+        onSqlClick={hasTable || sqlOpen ? toggleSqlPanel : undefined}
+      >
         <TabBar onNewTab={() => { void openFileWithDialog(); }} />
       </TitleBar>
       <div className="flex flex-1 overflow-hidden">
@@ -376,7 +390,7 @@ function App() {
           onOpenHit={openSearchHit}
           searchFocusSeq={searchFocusSeq}
         />
-        <main className="flex-1 flex overflow-hidden">
+        <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
           {activeTabId ? (
             <ViewerArea />
           ) : (
@@ -387,6 +401,7 @@ function App() {
               }}
             />
           )}
+          {sqlOpen && <SqlPanel />}
         </main>
       </div>
       {pendingReload && (

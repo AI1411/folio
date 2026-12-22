@@ -42,6 +42,10 @@ ammonia = "3"
 # CSV の文字列を日本語の照合順序で並べる。tauri (url → idna) が既に使っている ICU4X 2.2 に揃える
 icu_collator = "~2.2"
 icu_locale_core = "~2.2"
+# 表への SQL。共有ライブラリに頼らず、どの macOS でも同じ版の SQLite を使う
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "hooks"] }
+# ファイル名の濁点が分かれている (NFD) と、SQL に打ち込んだ表の名前と一致しないため揃える
+icu_normalizer = "~2.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 base64 = "0.22"
