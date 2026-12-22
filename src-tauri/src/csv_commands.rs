@@ -86,7 +86,7 @@ impl CsvIndex {
 }
 
 /// 索引を作ったときのファイルのサイズと更新日時
-type FileStamp = (u64, Option<SystemTime>);
+pub(crate) type FileStamp = (u64, Option<SystemTime>);
 
 /// In-memory index cache keyed by absolute/normalized path.
 pub struct CsvCache(pub Mutex<HashMap<String, (FileStamp, Arc<CsvIndex>)>>);
@@ -229,7 +229,7 @@ pub(crate) fn build_csv_index(path: &str, delimiter: Option<String>) -> Result<C
     Ok(index)
 }
 
-fn file_stamp(path: &str) -> Result<FileStamp, String> {
+pub(crate) fn file_stamp(path: &str) -> Result<FileStamp, String> {
     let meta = fs::metadata(path).map_err(|e| e.to_string())?;
     Ok((meta.len(), meta.modified().ok()))
 }
@@ -241,7 +241,7 @@ fn cache_key(path: &str, delimiter: Option<&str>) -> String {
     }
 }
 
-fn get_or_build_index(
+pub(crate) fn get_or_build_index(
     cache: &CsvCache,
     path: &str,
     delimiter: Option<String>,
@@ -464,7 +464,7 @@ fn is_number_shape(s: &str) -> bool {
 /// "2024-03-01" や "10px" のように一部だけが数字のものは数値にしない。
 ///
 /// フロントの tryParseEntireNumber と同じ規則 (tests/fixtures/sort-cases.json で両方を検査する)。
-fn try_parse_entire_number(s: &str) -> Option<f64> {
+pub(crate) fn try_parse_entire_number(s: &str) -> Option<f64> {
     let s = s.trim();
     let s = s.strip_prefix(['¥', '$', '€', '£']).unwrap_or(s);
     // 並べ替えは比較のたびにここを通る。桁区切りが無い普通の数値では文字列を作り直さない

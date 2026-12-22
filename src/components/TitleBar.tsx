@@ -5,10 +5,11 @@ import { useTabStore } from "../stores";
 
 interface Props {
   onRecentClick?: () => void;
+  onSqlClick?: () => void;
   children?: React.ReactNode;
 }
 
-export function TitleBar({ onRecentClick, children }: Props) {
+export function TitleBar({ onRecentClick, onSqlClick, children }: Props) {
   const appWindow = getCurrentWindow();
   const allowCloseRef = useRef(false);
 
@@ -66,6 +67,16 @@ export function TitleBar({ onRecentClick, children }: Props) {
         </button>
       )}
       {children}
+      {onSqlClick && (
+        <button
+          title="開いている表に SQL を実行 (⇧⌘E)"
+          onClick={onSqlClick}
+          className="h-7 px-2.5 text-xs rounded-lg cursor-pointer shrink-0 transition-colors hover:bg-[var(--bg-hover)]"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          SQL
+        </button>
+      )}
     </div>
   );
 }
