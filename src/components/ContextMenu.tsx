@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface ContextMenuItem {
   label: string;
@@ -16,6 +16,15 @@ interface ContextMenuProps {
 
 export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // 画面の右端や下端で開いても、項目が隠れないようにずらす
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    el.style.left = `${Math.max(0, Math.min(x, window.innerWidth - width))}px`;
+    el.style.top = `${Math.max(0, Math.min(y, window.innerHeight - height))}px`;
+  }, [x, y, items.length]);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -61,7 +70,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
             key={i}
             role="menuitem"
             tabIndex={0}
-            className="w-full text-left px-3 py-1.5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="block w-full whitespace-nowrap text-left px-3 py-1.5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
             disabled={item.disabled}
             aria-disabled={item.disabled}
             onClick={() => {
