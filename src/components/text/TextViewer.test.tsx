@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { useSearchStore } from "../../stores/searchStore";
 import { TextViewer } from "./TextViewer";
 
 // vi.fn() が返した拒否済み Promise を未処理の拒否として報告してしまうため、素の関数で差し替える
@@ -48,5 +49,51 @@ describe("TextViewer", () => {
     readImpl = () => Promise.reject("バイナリファイルのためテキストとして開けません");
     render(<TextViewer filePath="/tmp/bin.log" />);
     expect((await screen.findByRole("alert")).textContent).toContain("バイナリ");
+  });
+
+  describe("検索", () => {
+    const plain = { useRegex: false, caseSensitive: false };
+    const current = () => screen.getByTestId("text-viewer-body").querySelector("[data-current]");
+
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+      act(() => useSearchStore.getState().close());
+    });
+
+    it("⌘F の検索語に目印を付け、次へ進める", async () => {
+      readImpl = () => Promise.resolve(result("error 1\nok\nerror 2"));
+      render(<TextViewer filePath="/tmp/x.log" />);
+      await screen.findByText(/3 行/);
+      act(() => {
+        useSearchStore.getState().setOpen(true);
+        useSearchStore.getState().setQuery("error");
+      });
+      expect(useSearchStore.getState().matchCount).toBe(2);
+      expect(current()?.closest(".line")?.textContent).toBe("error 1");
+      act(() => useSearchStore.getState().nextMatch());
+      expect(current()?.closest(".line")?.textContent).toBe("error 2");
+    });
+
+    it("フォルダ内検索で選んだ行を指し、整形した表示は元に戻す", async () => {
+      readImpl = () => Promise.resolve(result('{"a":1,\n"b":1,\n"c":1}'));
+      render(<TextViewer filePath="/tmp/x.json" />);
+      fireEvent.click(await screen.findByText("JSON を整形"));
+      act(() =>
+        useSearchStore.getState().jumpTo({ filePath: "/tmp/x.json", place: { kind: "line", line: 1 } }, "1", plain),
+      );
+      expect(current()?.closest(".line")?.textContent).toBe('"b":1,');
+      expect(screen.getByText("JSON を整形")).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("裏のタブは、表示中のタブの件数を書き換えない", async () => {
+      readImpl = () => Promise.resolve(result("error"));
+      render(<TextViewer filePath="/tmp/x.log" isActive={false} />);
+      await screen.findByText(/1 行/);
+      act(() => {
+        useSearchStore.setState({ isOpen: true, query: "error" });
+        useSearchStore.getState().setMatchCount(7);
+      });
+      expect(useSearchStore.getState().matchCount).toBe(7);
+    });
   });
 });

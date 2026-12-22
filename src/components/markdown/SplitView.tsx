@@ -6,10 +6,11 @@ interface SplitViewProps {
   content: string;
   html: string;
   filePath: string;
+  isActive?: boolean;
   onChange: (content: string) => void;
 }
 
-export function SplitView({ content, html, filePath, onChange }: SplitViewProps) {
+export function SplitView({ content, html, filePath, isActive, onChange }: SplitViewProps) {
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const syncingRef = useRef(false);
@@ -59,6 +60,8 @@ export function SplitView({ content, html, filePath, onChange }: SplitViewProps)
         <RenderedView
           html={html}
           filePath={filePath}
+          source={content}
+          isActive={isActive}
           containerRef={previewRef}
           onScroll={handlePreviewScroll}
         />

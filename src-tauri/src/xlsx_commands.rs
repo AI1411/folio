@@ -688,6 +688,74 @@ fn column_letters(index: usize) -> String {
     result
 }
 
+/// 全シートのセルを検索する。行と列は、ビューアと同じく使用範囲の左上から数える。
+pub(crate) fn search_xlsx(
+    path: &str,
+    regex: &regex::Regex,
+) -> Result<crate::search_commands::FileHits, String> {
+    use crate::search_commands::{FileHits, HitPlace};
+
+    let mut workbook: Workbook =
+        open_workbook(path).map_err(|e: calamine::XlsxError| e.to_string())?;
+    let formats = load_styles(path).unwrap_or_default();
+    let sheet_files = load_sheet_file_map(path);
+    let mut found = FileHits::default();
+    let mut read_any = false;
+    let mut first_error = None;
+
+    for sheet_name in workbook.sheet_names().to_vec() {
+        let first_hit = found.hits.len();
+        // 日付は表示どおりの文字で探せるように、セルの書式を読む
+        let (cell_xf_map, _) = sheet_files
+            .get(&sheet_name)
+            .and_then(|file| load_sheet_xml(path, file).ok())
+            .unwrap_or_default();
+        let (mut row_start, mut col_start) = (usize::MAX, usize::MAX);
+        let result = for_each_cell(&mut workbook, &sheet_name, |row, col, value| {
+            row_start = row_start.min(row as usize);
+            col_start = col_start.min(col as usize);
+            let format_code = cell_xf_map
+                .get(&(row, col))
+                .and_then(|xf| formats.get(xf))
+                .cloned();
+            let place = HitPlace::Cell {
+                row: Some(row as usize),
+                col: col as usize,
+                column: String::new(),
+                sheet: Some(sheet_name.clone()),
+            };
+            let cell = convert_cell(&Data::from(value.clone()), format_code);
+            found.push(regex, &cell.value, place);
+        });
+        match result {
+            Ok(()) => read_any = true,
+            // グラフだけのシートなどは読めないので飛ばす
+            Err(e) => first_error = first_error.or(Some(e)),
+        }
+        // 使用範囲の左上は、シートを読み終えるまで決まらない
+        for hit in &mut found.hits[first_hit..] {
+            if let HitPlace::Cell {
+                row: Some(row),
+                col,
+                column,
+                ..
+            } = &mut hit.place
+            {
+                *row -= row_start;
+                *col -= col_start;
+                *column = column_letters(*col);
+            }
+        }
+        if found.truncated {
+            break;
+        }
+    }
+    match first_error {
+        Some(e) if !read_any => Err(e),
+        _ => Ok(found),
+    }
+}
+
 // ── Tauri コマンド ────────────────────────────────────────
 
 #[tauri::command(async)]
@@ -1089,6 +1157,27 @@ mod tests {
         // フリーズ行・列は画面に収まる程度に制限する
         assert_eq!(data.freeze_pane.rows, MAX_FREEZE_ROWS);
         assert_eq!(data.freeze_pane.cols, MAX_FREEZE_COLS);
+    }
+
+    #[test]
+    fn search_counts_cells_from_the_used_range_and_matches_displayed_dates() {
+        // 使用範囲は B3 から。左端の列は後の行にだけある
+        let path = write_test_xlsx(
+            "search",
+            r#"<xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/>"#,
+            r#"<sheetData><row r="3"><c r="C3" s="1"><v>45292</v></c></row><row r="4"><c r="B4" t="inlineStr"><is><t>2024-01 report</t></is></c></row></sheetData>"#,
+        );
+        let regex = regex::Regex::new("2024-01").unwrap();
+        let found = search_xlsx(&path.to_string_lossy(), &regex);
+        std::fs::remove_file(&path).ok();
+        let places: Vec<_> = found.unwrap().hits.into_iter().map(|h| h.place).collect();
+        let cell = |row, col, column: &str| crate::search_commands::HitPlace::Cell {
+            row: Some(row),
+            col,
+            column: column.into(),
+            sheet: Some("Sheet1".into()),
+        };
+        assert_eq!(places, [cell(0, 1, "B"), cell(1, 0, "A")]);
     }
 
     #[test]

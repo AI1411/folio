@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { TextResult } from "../../types";
 import { readText } from "../../lib/textCommands";
 import { errorMessage } from "../../lib/errorUtils";
 import { rainbowTransformer } from "../../lib/rainbowJson";
 import { getHighlighter } from "../../lib/highlighter";
+import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
+import { markTextMatches, type TextMatch } from "../../lib/textSearch";
+import { clearSearchMarks } from "../../lib/searchHighlight";
+import { useSearchStore } from "../../stores/searchStore";
 import { isJsonPath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
 
 interface Props {
   filePath: string;
+  isActive?: boolean;
 }
 
 /** これを超えると色付けをやめて素のテキストで出す (描画が重くなるため) */
@@ -33,7 +38,6 @@ function LogLineView({ line }: { line: string }) {
       <span style={level ? { color: LEVEL_COLOR[level], fontWeight: level === "error" ? 600 : undefined } : undefined}>
         {rest}
       </span>
-      {"\n"}
     </span>
   );
 }
@@ -69,7 +73,7 @@ function ToggleButton({
   );
 }
 
-export function TextViewer({ filePath }: Props) {
+export function TextViewer({ filePath, isActive = true }: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [wrap, setWrap] = useState(false);
   const [pretty, setPretty] = useState(false);
@@ -117,6 +121,67 @@ export function TextViewer({ filePath }: Props) {
   // 表示中の内容と一致する色付け結果だけを使う (整形の切替直後に古い結果を出さない)
   const html = highlighted && highlighted.src === shown && highlighted.lang === lang ? highlighted.html : null;
   const lines = useMemo(() => (html ? null : shown.split("\n")), [html, shown]);
+  // React は渡すオブジェクトが変わるたびに innerHTML を入れ直し、検索の目印を消してしまう
+  const content = useMemo(() => (html ? { __html: html } : null), [html]);
+
+  // ── 検索 ──
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const matchesRef = useRef<TextMatch[]>([]);
+  const searchQuery = useSearchStore((s) => (s.isOpen ? s.query : ""));
+  const searchUseRegex = useSearchStore((s) => s.options.useRegex);
+  const searchCaseSensitive = useSearchStore((s) => s.options.caseSensitive);
+  const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
+  const jumpSeq = useSearchStore((s) => s.jumpSeq);
+  const ready = state.status === "ready";
+
+  // 検索結果の行番号は元の内容で数えているので、整形した表示のままでは合わない
+  const [handledJumpSeq, setHandledJumpSeq] = useState(0);
+  if (isActive && handledJumpSeq !== jumpSeq) {
+    setHandledJumpSeq(jumpSeq);
+    if (pretty && jumpPlace(filePath, "line")) setPretty(false);
+  }
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el || !isActive || !ready) return;
+    clearSearchMarks(el);
+    const matches = markTextMatches(el, searchQuery, {
+      useRegex: searchUseRegex,
+      caseSensitive: searchCaseSensitive,
+    });
+    matchesRef.current = matches;
+
+    let index = 0;
+    const place = pretty ? null : jumpPlace(filePath, "line");
+    if (place && searchQuery) {
+      const found = matches.findIndex((m) => m.line === place.line);
+      index = Math.max(found, 0);
+      if (found < 0) {
+        notifyJumpMissed(
+          truncated
+            ? "この箇所は先頭 5 MB より後ろにあるため表示できません"
+            : "この箇所を表示できません。一致が多すぎるか、検索した後にファイルが変わっています"
+        );
+      }
+    }
+    useSearchStore.getState().setMatchCount(matches.length, index);
+  }, [
+    isActive, ready, content, lines, pretty, truncated, filePath,
+    searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq,
+  ]);
+
+  // 上の効果が目印を作り直した後にも走るよう、依存をそろえている
+  useEffect(() => {
+    if (!isActive) return;
+    const current = matchesRef.current[useSearchStore.getState().currentMatchIndex];
+    if (!current) return;
+    current.marks.forEach((m) => m.setAttribute("data-current", "true"));
+    current.marks[0]?.scrollIntoView({ block: "center", inline: "nearest" });
+    return () => current.marks.forEach((m) => m.removeAttribute("data-current"));
+  }, [
+    isActive, ready, content, lines, searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq,
+    currentMatchIndex,
+  ]);
 
   if (state.status === "loading") {
     return (
@@ -153,21 +218,24 @@ export function TextViewer({ filePath }: Props) {
         </div>
       )}
       <div
+        ref={bodyRef}
+        // 検索の目印で書き換えた本文を React に差分更新させないよう、内容が変わったら作り直す
+        key={`${html ? "html" : "plain"}-${pretty}`}
         className={`text-viewer flex-1 overflow-auto${wrap ? " text-viewer-wrap" : ""}`}
         data-testid="text-viewer-body"
       >
-        {html ? (
-          <div dangerouslySetInnerHTML={{ __html: html }} />
+        {content ? (
+          <div dangerouslySetInnerHTML={content} />
         ) : (
           <pre>
             <code>
-              {lines!.map((line, i) =>
-                logMode ? (
-                  <LogLineView key={i} line={line} />
-                ) : (
-                  <span key={i} className="line">{line}{"\n"}</span>
-                ),
-              )}
+              {lines!.map((line, i) => (
+                // 改行は行の外に置く。中に入れると、全部の行が横に並んだ幅になってしまう
+                <Fragment key={i}>
+                  {logMode ? <LogLineView line={line} /> : <span className="line">{line}</span>}
+                  {"\n"}
+                </Fragment>
+              ))}
             </code>
           </pre>
         )}

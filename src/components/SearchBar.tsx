@@ -10,7 +10,8 @@ export function SearchBar() {
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
 
   useEffect(() => {
-    if (isOpen) inputRef.current?.focus();
+    // フォルダ内検索の結果から開いたときは、結果の一覧で続けて選べるようフォーカスを移さない
+    if (isOpen && !useSearchStore.getState().jump) inputRef.current?.focus();
   }, [isOpen]);
 
   if (!isOpen) return null;

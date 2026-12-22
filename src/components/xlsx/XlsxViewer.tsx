@@ -10,6 +10,7 @@ import { useXlsxStore } from "../../stores/xlsxStore";
 import { useSearchStore } from "../../stores/searchStore";
 import { showError } from "../../stores/toastStore";
 import { buildRegex } from "../../lib/searchHighlight";
+import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { compareForSort } from "../../lib/compareCellValues";
 import type { CellMatch } from "../../stores/searchStore";
 import type { XlsxInfo, XlsxSheetData, XlsxCell, FilterCondition, ScrollPosition } from "../../types";
@@ -180,7 +181,20 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
   const searchCaseSensitive = useSearchStore((s) => s.options.caseSensitive);
   const cellMatches = useSearchStore((s) => s.cellMatches);
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
-  const scrollToRowRef = useRef<((index: number) => void) | null>(null);
+  const jumpSeq = useSearchStore((s) => s.jumpSeq);
+  const scrollToRowRef = useRef<((index: number, col?: number) => void) | null>(null);
+
+  // フォルダ内検索で選んだセルが別のシートにあれば、そのシートへ切り替える。
+  // その後は利用者が自由にシートを移れるよう、1 回の移動につき 1 度だけ行う
+  const switchedSeqRef = useRef(0);
+  const sheetLoaded = Boolean(tab?.sheetData) && !tab?.isLoading;
+  useEffect(() => {
+    if (!isActive || !sheetLoaded || switchedSeqRef.current === jumpSeq) return;
+    switchedSeqRef.current = jumpSeq;
+    const sheet = jumpPlace(filePath, "cell")?.sheet;
+    if (!sheet) return;
+    if (tab?.info?.sheets.some((s) => s.name === sheet)) handleSheetSelect(sheet);
+  }, [isActive, sheetLoaded, jumpSeq, filePath, tab?.info, handleSheetSelect]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -200,16 +214,31 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         if (regex.test(displayRows[r][c] ?? "")) matches.push({ row: r, col: c });
       }
     }
-    useSearchStore.getState().setCellMatches(matches);
-  }, [isActive, searchIsOpen, searchQuery, searchUseRegex, searchCaseSensitive, displayRows, headers]);
+    let index = 0;
+    const place = jumpPlace(filePath, "cell");
+    // シートの切り替えを待っている間は、まだ探さない
+    if (place && place.row !== null && sheetLoaded && place.sheet === tab?.activeSheetName) {
+      const target = place.row + 1;
+      const found = matches.findIndex((m) => m.col === place.col && rowNumbers[m.row] === target);
+      index = Math.max(found, 0);
+      // 固定行は常に見えているので、移動しなくてよい
+      if (found < 0 && target > frozenDisplayRows.length) {
+        notifyJumpMissed(
+          filters.length > 0
+            ? "絞り込みで隠れている行です。絞り込みを解除すると表示できます"
+            : "この箇所は表示できる範囲の外にあるか、検索した後にファイルが変わっています"
+        );
+      }
+    }
+    useSearchStore.getState().setCellMatches(matches, index);
+  }, [isActive, searchIsOpen, searchQuery, searchUseRegex, searchCaseSensitive, displayRows, headers,
+    jumpSeq, filePath, sheetLoaded, tab?.activeSheetName, rowNumbers, frozenDisplayRows, filters]);
 
   useEffect(() => {
     if (!isActive) return;
-    const matches = useSearchStore.getState().cellMatches;
-    if (matches.length === 0 || !scrollToRowRef.current) return;
-    const match = matches[currentMatchIndex];
-    if (match) scrollToRowRef.current(match.row);
-  }, [isActive, currentMatchIndex]);
+    const match = cellMatches[currentMatchIndex];
+    if (match) scrollToRowRef.current?.(match.row, match.col);
+  }, [isActive, currentMatchIndex, cellMatches]);
 
   const searchMatchSet = useMemo(() => {
     const set = new Set<string>();

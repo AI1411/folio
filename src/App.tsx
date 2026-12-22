@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -6,7 +6,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { EmptyState } from "./components/EmptyState";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, type SidebarMode } from "./components/Sidebar";
+import type { OpenHit } from "./components/FolderSearchPanel";
 import { TabBar } from "./components/TabBar";
 import { TitleBar } from "./components/TitleBar";
 import { ViewerArea } from "./components/ViewerArea";
@@ -91,6 +92,16 @@ async function openFolderWithDialog(onOpened: () => void) {
   }
 }
 
+/** フォルダ内検索の結果を開き、その箇所へ移動する */
+const openSearchHit: OpenHit = async (path, hit, query, options) => {
+  const { addTab, setActiveTab } = useTabStore.getState();
+  await handleOpenPath(path, addTab, setActiveTab);
+  // 開けなかったときや、開く間に別のタブへ移ったときは何もしない
+  const { tabs, activeTabId } = useTabStore.getState();
+  if (tabs.find((t) => t.id === activeTabId)?.filePath !== path) return;
+  useSearchStore.getState().jumpTo({ filePath: path, place: hit.place }, query, options);
+};
+
 async function openFileWithDialog() {
   try {
     const { addTab, setActiveTab } = useTabStore.getState();
@@ -103,6 +114,8 @@ async function openFileWithDialog() {
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>("files");
+  const [searchFocusSeq, setSearchFocusSeq] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [reloadQueue, setReloadQueue] = useState<PendingReload[]>([]);
@@ -255,6 +268,11 @@ function App() {
       const { isOpen, setOpen } = useSearchStore.getState();
       setOpen(!isOpen);
     },
+    "cmd+shift+f": () => {
+      setSidebarOpen(true);
+      setSidebarMode("search");
+      setSearchFocusSeq((n) => n + 1);
+    },
     "cmd+g": () => {
       const { isOpen, nextMatch } = useSearchStore.getState();
       if (isOpen) nextMatch();
@@ -265,7 +283,8 @@ function App() {
     },
   });
 
-  useEffect(() => {
+  // 子のビューアが新しい一致を入れた後に消してしまわないよう、それより先に走る useLayoutEffect で消す
+  useLayoutEffect(() => {
     const store = useSearchStore.getState();
     store.setCellMatches([]);
     store.setPdfMatches([]);
@@ -349,6 +368,13 @@ function App() {
             void handleOpenPath(path, addTab, setActiveTab);
           }}
           onPickFolder={() => { void openFolderWithDialog(() => setSidebarOpen(true)); }}
+          mode={sidebarMode}
+          onModeChange={(mode) => {
+            setSidebarMode(mode);
+            if (mode === "search") setSearchFocusSeq((n) => n + 1);
+          }}
+          onOpenHit={openSearchHit}
+          searchFocusSeq={searchFocusSeq}
         />
         <main className="flex-1 flex overflow-hidden">
           {activeTabId ? (

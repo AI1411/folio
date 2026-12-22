@@ -270,3 +270,39 @@ export interface DirListing {
   entries: DirEntry[];
   truncated: boolean;
 }
+
+// ─── フォルダ内検索 (Rust の search_commands.rs に対応) ─────────────────────────
+
+export interface SearchFile {
+  path: string;
+  /** 検索したフォルダからの相対パス */
+  relative: string;
+  format: FileFormat;
+  size: number;
+  /** 更新日時 (ミリ秒) */
+  modified: number;
+}
+
+export interface SearchFileList {
+  files: SearchFile[];
+  truncated: boolean;
+}
+
+/** 見つかった場所。番号はすべて 0 始まり */
+export type HitPlace =
+  /** row が null なら CSV の見出し行。sheet は Excel のときだけ入る */
+  | { kind: "cell"; row: number | null; col: number; column: string; sheet: string | null }
+  | { kind: "line"; line: number }
+  | { kind: "page"; pageIndex: number; matchIndexOnPage: number };
+
+export interface SearchHit {
+  place: HitPlace;
+  before: string;
+  matched: string;
+  after: string;
+}
+
+export interface FileHits {
+  hits: SearchHit[];
+  truncated: boolean;
+}

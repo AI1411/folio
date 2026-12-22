@@ -2,18 +2,34 @@ import { useMemo, useState } from "react";
 import { useFolderStore, visibleRows } from "../stores/folderStore";
 import { useTabStore } from "../stores/tabStore";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { FolderSearchPanel, type OpenHit } from "./FolderSearchPanel";
+
+export type SidebarMode = "files" | "search";
 
 interface SidebarProps {
   isOpen: boolean;
   onOpenFile: (path: string) => void;
   onPickFolder: () => void;
+  mode?: SidebarMode;
+  onModeChange?: (mode: SidebarMode) => void;
+  onOpenHit?: OpenHit;
+  /** 変わるたびに検索の入力欄へフォーカスを移す */
+  searchFocusSeq?: number;
 }
 
 function baseName(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
-export function Sidebar({ isOpen, onOpenFile, onPickFolder }: SidebarProps) {
+export function Sidebar({
+  isOpen,
+  onOpenFile,
+  onPickFolder,
+  mode = "files",
+  onModeChange,
+  onOpenHit,
+  searchFocusSeq = 0,
+}: SidebarProps) {
   const root = useFolderStore((s) => s.root);
   const listings = useFolderStore((s) => s.listings);
   const expanded = useFolderStore((s) => s.expanded);
@@ -53,13 +69,26 @@ export function Sidebar({ isOpen, onOpenFile, onPickFolder }: SidebarProps) {
 
   return (
     <aside
-      className="w-60 shrink-0 flex flex-col border-r overflow-hidden"
+      className={`${mode === "search" ? "w-80" : "w-60"} shrink-0 flex flex-col border-r overflow-hidden`}
       style={{ backgroundColor: "var(--sidebar-bg)", borderColor: "var(--border-color)" }}
     >
       <div className="flex items-center gap-2 px-3 h-9 shrink-0" style={{ color: "var(--text-secondary)" }}>
         <span className="text-xs font-semibold truncate flex-1" title={root ?? undefined}>
           {root ? baseName(root) : "ファイル"}
         </span>
+        <button
+          aria-pressed={mode === "search"}
+          onClick={() => onModeChange?.(mode === "search" ? "files" : "search")}
+          className="text-xs px-1.5 h-5 rounded shrink-0"
+          style={
+            mode === "search"
+              ? { border: "1px solid var(--accent)", color: "var(--accent)" }
+              : { border: "1px solid var(--border)", color: "var(--text-secondary)" }
+          }
+          title="フォルダ内を検索 (⇧⌘F)"
+        >
+          検索
+        </button>
         <button
           onClick={onPickFolder}
           className="text-xs px-1.5 h-5 rounded shrink-0"
@@ -69,7 +98,10 @@ export function Sidebar({ isOpen, onOpenFile, onPickFolder }: SidebarProps) {
           フォルダ…
         </button>
       </div>
-      <div
+      {mode === "search" && (
+        <FolderSearchPanel root={root} focusSeq={searchFocusSeq} onOpenHit={(...args) => onOpenHit?.(...args)} />
+      )}
+      {mode === "files" && <div
         role="tree"
         tabIndex={0}
         onKeyDown={onKeyDown}
@@ -125,7 +157,7 @@ export function Sidebar({ isOpen, onOpenFile, onPickFolder }: SidebarProps) {
         {rootListing?.status === "ready" && rootListing.truncated && (
           <div className="px-3 py-2 text-xs" style={{ color: "var(--accent)" }}>項目が多いため、先頭だけを表示しています</div>
         )}
-      </div>
+      </div>}
     </aside>
   );
 }

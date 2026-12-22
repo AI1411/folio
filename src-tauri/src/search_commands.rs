@@ -1,0 +1,454 @@
+//! 開いたフォルダの中を横断して検索する。
+//!
+//! 対象ファイルの一覧を返す list_search_files と、1 ファイルずつ検索する search_file に分け、
+//! 順番や中断、進み具合の表示はフロントに任せる。PDF はビューアと同じ文字の並びで
+//! 照合する必要があるため、フロントが pdf.js で検索する。
+
+use regex::Regex;
+use serde::Serialize;
+use std::fs;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+use crate::csv_commands::{build_csv_index, build_search_regex, read_rows_from_index};
+use crate::utils::{assert_regular_file, catch_panic, decode_file};
+
+/// 検索するファイル数の上限
+const MAX_FILES: usize = 5_000;
+/// 1 ファイルから返す件数の上限。src/lib/folderSearch.ts の MAX_HITS_PER_FILE と揃える
+const MAX_HITS: usize = 200;
+/// これより大きいファイルは、検索のたびに全体を読むと重いので対象にしない
+const MAX_FILE_SIZE: u64 = 100 * 1024 * 1024;
+/// ライブラリの置き場で、数万のファイルが入っていることが多い
+const SKIPPED_DIRS: &[&str] = &["node_modules"];
+
+const BEFORE_CHARS: usize = 24;
+const MATCH_CHARS: usize = 100;
+const AFTER_CHARS: usize = 80;
+
+#[derive(Debug, Serialize)]
+pub struct SearchFile {
+    pub path: String,
+    /// 検索したフォルダからの相対パス
+    pub relative: String,
+    pub format: String,
+    pub size: u64,
+    /// 更新日時 (ミリ秒)。PDF から取り出した文字を使い回せるかの判定に使う
+    pub modified: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchFileList {
+    pub files: Vec<SearchFile>,
+    /// ファイルが多すぎて、先頭の MAX_FILES 件だけを返した
+    pub truncated: bool,
+}
+
+/// 見つかった場所。番号はすべて 0 始まり
+#[derive(Debug, Serialize, PartialEq, Clone)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum HitPlace {
+    Cell {
+        /// ビューアが表示する行と同じ数え方。None は CSV の見出し行
+        row: Option<usize>,
+        col: usize,
+        column: String,
+        sheet: Option<String>,
+    },
+    Line {
+        line: usize,
+    },
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct SearchHit {
+    pub place: HitPlace,
+    pub before: String,
+    pub matched: String,
+    pub after: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct FileHits {
+    pub hits: Vec<SearchHit>,
+    /// MAX_HITS 件で打ち切った
+    pub truncated: bool,
+}
+
+impl FileHits {
+    /// 上限に達したら false を返す
+    pub(crate) fn push(&mut self, regex: &Regex, text: &str, place: HitPlace) -> bool {
+        let Some((before, matched, after)) = snippet(regex, text) else {
+            return true;
+        };
+        if self.hits.len() >= MAX_HITS {
+            self.truncated = true;
+            return false;
+        }
+        self.hits.push(SearchHit {
+            place,
+            before,
+            matched,
+            after,
+        });
+        true
+    }
+}
+
+fn take_chars(s: &str, max: usize) -> String {
+    let mut out: String = s.chars().take(max).collect();
+    if out.len() < s.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// 最初に一致した部分と、その前後を短く切り出す。`a*` のような空の一致は数えない
+fn snippet(regex: &Regex, text: &str) -> Option<(String, String, String)> {
+    let m = regex.find_iter(text).find(|m| !m.is_empty())?;
+    let head = text[..m.start()].trim_start();
+    let skip = head.chars().count().saturating_sub(BEFORE_CHARS);
+    let mut before: String = head.chars().skip(skip).collect();
+    if skip > 0 {
+        before.insert(0, '…');
+    }
+    Some((
+        before,
+        take_chars(m.as_str(), MATCH_CHARS),
+        take_chars(text[m.end()..].trim_end(), AFTER_CHARS),
+    ))
+}
+
+/// サイドバーと同じ順 (フォルダが先、名前順) に集める。上限に達したら false を返す
+fn collect_files(root: &Path, dir: &Path, files: &mut Vec<SearchFile>) -> bool {
+    // 権限のないフォルダなどは飛ばす
+    let Ok(read) = fs::read_dir(dir) else {
+        return true;
+    };
+    let mut dirs = Vec::new();
+    let mut found = Vec::new();
+    for entry in read.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        // フォルダへのシンボリックリンクは、循環し得るのでたどらない
+        if file_type.is_dir() {
+            if !SKIPPED_DIRS.contains(&name.as_str()) {
+                dirs.push((name.to_lowercase(), entry.path()));
+            }
+        } else {
+            found.push((name.to_lowercase(), entry.path()));
+        }
+    }
+    dirs.sort();
+    found.sort();
+    for (_, path) in dirs {
+        if !collect_files(root, &path, files) {
+            return false;
+        }
+    }
+    for (_, path) in found {
+        let Ok(format) = crate::detect_format(&path, &[]) else {
+            continue;
+        };
+        if format == "image" {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if files.len() >= MAX_FILES {
+            return false;
+        }
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64);
+        files.push(SearchFile {
+            relative: path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .into_owned(),
+            path: path.to_string_lossy().into_owned(),
+            format,
+            size: meta.len(),
+            modified,
+        });
+    }
+    true
+}
+
+fn search_regex(query: &str, use_regex: bool, case_sensitive: bool) -> Result<Regex, String> {
+    build_search_regex(query, use_regex, case_sensitive)
+        .map_err(|_| "正規表現が正しくありません".to_string())?
+        .ok_or_else(|| "検索する文字がありません".to_string())
+}
+
+/// 検索の対象になるファイルを、下の階層まで含めて返す。
+/// 正規表現の誤りを全ファイル分のエラーにしないよう、ここで先に確かめる。
+#[tauri::command(async)]
+pub fn list_search_files(
+    root: String,
+    query: String,
+    use_regex: bool,
+    case_sensitive: bool,
+) -> Result<SearchFileList, String> {
+    catch_panic(move || {
+        search_regex(&query, use_regex, case_sensitive)?;
+        let root = Path::new(&root);
+        fs::read_dir(root).map_err(|e| e.to_string())?;
+        let mut files = Vec::new();
+        let complete = collect_files(root, root, &mut files);
+        Ok(SearchFileList {
+            files,
+            truncated: !complete,
+        })
+    })
+}
+
+fn search_lines(path: &Path, regex: &Regex) -> Result<FileHits, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    if bytes.contains(&0) {
+        return Err("バイナリファイルのため検索できません".to_string());
+    }
+    let (text, _) = decode_file(&bytes);
+    let mut found = FileHits::default();
+    for (line, content) in text.split('\n').enumerate() {
+        let content = content.strip_suffix('\r').unwrap_or(content);
+        if !found.push(regex, content, HitPlace::Line { line }) {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+fn search_csv_cells(
+    path: &str,
+    delimiter: Option<String>,
+    regex: &Regex,
+) -> Result<FileHits, String> {
+    const SCAN_CHUNK: usize = 2048;
+    let index = build_csv_index(path, delimiter)?;
+    let place = |row: Option<usize>, col: usize| HitPlace::Cell {
+        row,
+        col,
+        column: index.headers.get(col).cloned().unwrap_or_default(),
+        sheet: None,
+    };
+    let mut found = FileHits::default();
+    for (col, header) in index.headers.iter().enumerate() {
+        if !found.push(regex, header, place(None, col)) {
+            return Ok(found);
+        }
+    }
+    let mut offset = 0;
+    while offset < index.row_count() {
+        let rows = read_rows_from_index(&index, offset, SCAN_CHUNK)?;
+        if rows.is_empty() {
+            break;
+        }
+        for (i, row) in rows.iter().enumerate() {
+            for (col, value) in row.iter().enumerate() {
+                if !found.push(regex, value, place(Some(offset + i), col)) {
+                    return Ok(found);
+                }
+            }
+        }
+        offset += rows.len();
+    }
+    Ok(found)
+}
+
+/// 1 つのファイルを検索する。1 つのセルや 1 行に複数あっても 1 件と数える。
+#[tauri::command(async)]
+pub fn search_file(
+    path: String,
+    query: String,
+    use_regex: bool,
+    case_sensitive: bool,
+    delimiter: Option<String>,
+) -> Result<FileHits, String> {
+    catch_panic(move || {
+        let regex = search_regex(&query, use_regex, case_sensitive)?;
+        let p = Path::new(&path);
+        let format = crate::detect_format(p, &[])?;
+        if assert_regular_file(p)? > MAX_FILE_SIZE {
+            return Err("100 MB を超えるため検索していません".to_string());
+        }
+        match format.as_str() {
+            "csv" | "tsv" => search_csv_cells(&path, delimiter, &regex),
+            "xlsx" => crate::xlsx_commands::search_xlsx(&path, &regex),
+            "markdown" | "text" => search_lines(p, &regex),
+            _ => Err(format!("検索できない形式です: {format}")),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_dir() -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("folio-search-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(dir: &Path, name: &str, data: &[u8]) -> String {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn list(dir: &Path) -> Vec<String> {
+        list_search_files(dir.to_string_lossy().into_owned(), "x".into(), false, false)
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|f| f.relative)
+            .collect()
+    }
+
+    fn search(path: &str, query: &str) -> FileHits {
+        search_file(path.into(), query.into(), false, false, None).unwrap()
+    }
+
+    fn cell(row: Option<usize>, col: usize, column: &str) -> HitPlace {
+        HitPlace::Cell {
+            row,
+            col,
+            column: column.into(),
+            sheet: None,
+        }
+    }
+
+    #[test]
+    fn lists_searchable_files_in_subfolders() {
+        let dir = temp_dir();
+        for name in [
+            "b.csv",
+            "a.md",
+            "sub/deep/c.pdf",
+            "photo.png",
+            "app.exe",
+            ".git/config.txt",
+            "node_modules/pkg/index.js",
+        ] {
+            write(&dir, name, b"x");
+        }
+        assert_eq!(list(&dir), ["sub/deep/c.pdf", "a.md", "b.csv"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn does_not_follow_folder_links() {
+        let dir = temp_dir();
+        write(&dir, "sub/a.txt", b"x");
+        std::os::unix::fs::symlink(&dir, dir.join("sub/loop")).unwrap();
+        assert_eq!(list(&dir), ["sub/a.txt"]);
+    }
+
+    #[test]
+    fn invalid_regex_and_missing_folder_are_errors() {
+        let dir = temp_dir().to_string_lossy().into_owned();
+        assert!(list_search_files(dir.clone(), "(".into(), true, false).is_err());
+        assert!(list_search_files(dir.clone(), "(".into(), false, false).is_ok());
+        assert!(list_search_files(format!("{dir}/none"), "x".into(), false, false).is_err());
+    }
+
+    #[test]
+    fn csv_reports_header_and_data_row() {
+        let path = write(
+            &temp_dir(),
+            "a.csv",
+            "id,東京支店\n1,大阪\n2,\"改行\nあり 東京\"\n".as_bytes(),
+        );
+        let found = search(&path, "東京");
+        let places: Vec<_> = found.hits.iter().map(|h| h.place.clone()).collect();
+        assert_eq!(
+            places,
+            [cell(None, 1, "東京支店"), cell(Some(1), 1, "東京支店")]
+        );
+    }
+
+    #[test]
+    fn shift_jis_csv_is_searchable() {
+        let text = "名前,住所\n山田太郎,東京都千代田区\n鈴木花子,大阪府大阪市\n";
+        let (bytes, _, _) = encoding_rs::SHIFT_JIS.encode(text);
+        let path = write(&temp_dir(), "sjis.csv", &bytes);
+        assert_eq!(
+            search(&path, "千代田").hits[0].place,
+            cell(Some(0), 1, "住所")
+        );
+    }
+
+    #[test]
+    fn text_reports_one_hit_per_line_with_context() {
+        let path = write(&temp_dir(), "a.log", b"start\r\n  An ERROR, error\r\nend");
+        let found = search(&path, "error");
+        assert_eq!(found.hits.len(), 1);
+        let hit = &found.hits[0];
+        assert_eq!(hit.place, HitPlace::Line { line: 1 });
+        assert_eq!(
+            (&*hit.before, &*hit.matched, &*hit.after),
+            ("An ", "ERROR", ", error")
+        );
+    }
+
+    #[test]
+    fn case_sensitivity_and_empty_matches() {
+        let path = write(&temp_dir(), "a.txt", b"Folio\nfolio\nxyz");
+        let count = |q: &str, regex, case| {
+            search_file(path.clone(), q.into(), regex, case, None)
+                .unwrap()
+                .hits
+                .len()
+        };
+        assert_eq!(count("folio", false, false), 2);
+        assert_eq!(count("folio", false, true), 1);
+        assert_eq!(count("o*", true, false), 2);
+    }
+
+    #[test]
+    fn long_lines_are_cut_on_character_boundaries() {
+        let line = format!("{}検索{}", "あ".repeat(500), "い".repeat(500));
+        let path = write(&temp_dir(), "a.md", line.as_bytes());
+        let hit = search(&path, "検索").hits.remove(0);
+        assert_eq!(hit.before, format!("…{}", "あ".repeat(BEFORE_CHARS)));
+        assert_eq!(hit.after, format!("{}…", "い".repeat(AFTER_CHARS)));
+    }
+
+    #[test]
+    fn hits_are_capped_per_file() {
+        let exact = write(&temp_dir(), "a.txt", "x\n".repeat(MAX_HITS).as_bytes());
+        assert!(!search(&exact, "x").truncated);
+        let over = write(&temp_dir(), "a.txt", "x\n".repeat(MAX_HITS + 1).as_bytes());
+        let found = search(&over, "x");
+        assert_eq!(found.hits.len(), MAX_HITS);
+        assert!(found.truncated);
+    }
+
+    #[test]
+    fn binary_and_unsupported_files_are_errors() {
+        let dir = temp_dir();
+        let run = |path: String| search_file(path, "x".into(), false, false, None);
+        assert!(run(write(&dir, "a.txt", b"x\0x")).is_err());
+        assert!(run(write(&dir, "a.exe", b"x")).is_err());
+        assert!(run(write(&dir, "a.png", b"x")).is_err());
+    }
+}

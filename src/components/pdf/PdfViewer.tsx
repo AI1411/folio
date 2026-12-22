@@ -6,6 +6,7 @@ import { useSearchStore } from "../../stores/searchStore";
 import { showError, showInfo, showWarning } from "../../stores/toastStore";
 import { extractPdfInfo, loadPdfDocument } from "../../lib/pdfLib";
 import { findPdfMatches, clearPdfTextCache } from "../../lib/pdfTextIndex";
+import { jumpPlace } from "../../lib/searchJump";
 import { PdfCanvas } from "./PdfCanvas";
 import { ThumbnailSidebar } from "./ThumbnailSidebar";
 import { OutlineSidebar } from "./OutlineSidebar";
@@ -187,6 +188,7 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
   const searchCaseSensitive = useSearchStore((s) => s.options.caseSensitive);
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
   const pdfMatches = useSearchStore((s) => s.pdfMatches);
+  const jumpSeq = useSearchStore((s) => s.jumpSeq);
 
   useEffect(() => {
     if (!isActive) return;
@@ -203,9 +205,14 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
       { useRegex: searchUseRegex, caseSensitive: searchCaseSensitive },
       signal
     ).then((matches) => {
-      if (!signal.cancelled) {
-        useSearchStore.getState().setPdfMatches(matches);
-      }
+      if (signal.cancelled) return;
+      const place = jumpPlace(filePath, "page");
+      const index = place
+        ? matches.findIndex(
+            (m) => m.pageIndex === place.pageIndex && m.matchIndexOnPage === place.matchIndexOnPage
+          )
+        : 0;
+      useSearchStore.getState().setPdfMatches(matches, Math.max(index, 0));
     });
 
     return () => {
@@ -219,6 +226,8 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
     searchUseRegex,
     searchCaseSensitive,
     tabState?.pdfDocument,
+    filePath,
+    jumpSeq,
   ]);
 
   // 次へ／前へ → 該当ページへ移動（連続モードではスクロール）
