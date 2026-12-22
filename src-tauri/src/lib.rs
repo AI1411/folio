@@ -286,6 +286,7 @@ pub fn run() {
             dir_commands::list_dir,
             dir_commands::is_directory,
             search_commands::list_search_files,
+            search_commands::list_folder_files,
             search_commands::search_file,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,

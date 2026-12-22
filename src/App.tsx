@@ -12,6 +12,7 @@ import { TabBar } from "./components/TabBar";
 import { TitleBar } from "./components/TitleBar";
 import { ViewerArea } from "./components/ViewerArea";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { QuickOpen } from "./components/QuickOpen";
 import { RecentFilesMenu } from "./components/RecentFilesMenu";
 import { openFile, showOpenDialog, showOpenFolderDialog } from "./lib/fileCommands";
 import { isDirectory } from "./lib/dirCommands";
@@ -92,13 +93,22 @@ async function openFolderWithDialog(onOpened: () => void) {
   }
 }
 
-/** フォルダ内検索の結果を開き、その箇所へ移動する */
-const openSearchHit: OpenHit = async (path, hit, query, options) => {
+/** ファイルを開く。開けなかったときや、開く間に別のタブへ移ったときは false を返す */
+async function openAndShow(path: string): Promise<boolean> {
   const { addTab, setActiveTab } = useTabStore.getState();
   await handleOpenPath(path, addTab, setActiveTab);
-  // 開けなかったときや、開く間に別のタブへ移ったときは何もしない
   const { tabs, activeTabId } = useTabStore.getState();
-  if (tabs.find((t) => t.id === activeTabId)?.filePath !== path) return;
+  return tabs.find((t) => t.id === activeTabId)?.filePath === path;
+}
+
+/** ファイルを開き、line (0 始まり) があればその行へ移動する */
+async function openAtLine(path: string, line: number | null): Promise<void> {
+  if ((await openAndShow(path)) && line !== null) useSearchStore.getState().goToLine(path, line);
+}
+
+/** フォルダ内検索の結果を開き、その箇所へ移動する */
+const openSearchHit: OpenHit = async (path, hit, query, options) => {
+  if (!(await openAndShow(path))) return;
   useSearchStore.getState().jumpTo({ filePath: path, place: hit.place }, query, options);
 };
 
@@ -118,6 +128,7 @@ function App() {
   const [searchFocusSeq, setSearchFocusSeq] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [reloadQueue, setReloadQueue] = useState<PendingReload[]>([]);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const batchOpen = useImageStore((state) => state.batchPaths !== null);
@@ -220,6 +231,7 @@ function App() {
     "cmd+shift+o": () => {
       void openFolderWithDialog(() => setSidebarOpen(true));
     },
+    "cmd+p": () => setQuickOpen((prev) => !prev),
     // 設定
     "cmd+,": () => setSettingsOpen((prev) => !prev),
     // タブ操作
@@ -400,6 +412,12 @@ function App() {
             finishReload(pendingReload.tabId);
           }}
           onDismiss={() => finishReload(pendingReload.tabId)}
+        />
+      )}
+      {quickOpen && (
+        <QuickOpen
+          onOpen={(path, line) => { void openAtLine(path, line); }}
+          onClose={() => setQuickOpen(false)}
         />
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
