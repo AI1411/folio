@@ -19,6 +19,9 @@ const REQUIRED_PERMISSION: Record<string, Record<string, string[]>> = {
   "@tauri-apps/plugin-updater": {
     check: ["updater:allow-check", "updater:default"],
   },
+  "@tauri-apps/plugin-clipboard-manager": {
+    writeText: ["clipboard-manager:allow-write-text"],
+  },
   "@tauri-apps/plugin-opener": {
     openUrl: ["opener:allow-open-url", "opener:default"],
     openPath: ["opener:allow-open-path"],

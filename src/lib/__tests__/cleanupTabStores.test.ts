@@ -4,6 +4,7 @@ import { useCsvStore } from "../../stores/csvStore";
 import { usePdfStore } from "../../stores/pdfStore";
 import { useXlsxStore } from "../../stores/xlsxStore";
 import { useMarkdownStore } from "../../stores/markdownStore";
+import { useTreeStore } from "../../stores/treeStore";
 
 describe("cleanupTabStores", () => {
   beforeEach(() => {
@@ -18,6 +19,7 @@ describe("cleanupTabStores", () => {
     usePdfStore.getState().initTab("t1");
     useXlsxStore.getState().initTab("t1");
     useMarkdownStore.getState().initTab("t1");
+    useTreeStore.getState().setShown("t1", true);
 
     cleanupTabStores("t1");
 
@@ -25,5 +27,6 @@ describe("cleanupTabStores", () => {
     expect(usePdfStore.getState().tabs["t1"]).toBeUndefined();
     expect(useXlsxStore.getState().tabs["t1"]).toBeUndefined();
     expect(useMarkdownStore.getState().tabs["t1"]).toBeUndefined();
+    expect(useTreeStore.getState().tabs["t1"]).toBeUndefined();
   });
 });

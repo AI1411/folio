@@ -296,3 +296,58 @@ mark[data-current] { background-color: #f59e0b; }
 }
 .text-viewer-wrap pre { min-width: 0; }
 .text-viewer-wrap .line { white-space: pre-wrap; word-break: break-all; padding-left: 5.75em; text-indent: -5.75em; }
+
+/* JSON / YAML のツリー */
+.tree-viewer {
+  --tree-key: #fbbf24;
+  --tree-string: #86efac;
+  --tree-number: #93c5fd;
+  --tree-constant: #c4b5fd;
+  padding: 8px 0;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+}
+[data-theme="light"] .tree-viewer {
+  --tree-key: #b45309;
+  --tree-string: #15803d;
+  --tree-number: #1d4ed8;
+  --tree-constant: #7c3aed;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .tree-viewer {
+    --tree-key: #b45309;
+    --tree-string: #15803d;
+    --tree-number: #1d4ed8;
+    --tree-constant: #7c3aed;
+  }
+}
+.tree-row {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  min-width: 100%;
+  padding-right: 16px;
+  white-space: pre;
+  color: var(--text-secondary);
+}
+.tree-row:hover { background-color: var(--bg-hover); }
+.tree-row[aria-selected="true"] { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+.tree-chevron, .tree-chevron-space { flex: none; width: 18px; height: 100%; }
+.tree-chevron::before {
+  content: "";
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin: 0 auto;
+  border: solid var(--text-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.tree-chevron[data-open]::before { transform: rotate(45deg); }
+.tree-key { color: var(--tree-key); }
+.tree-key::after, .tree-index::after { content: ":"; margin-right: 0.6em; color: var(--text-secondary); }
+.tree-row [data-kind="string"] { color: var(--tree-string); }
+.tree-row [data-kind="number"] { color: var(--tree-number); }
+.tree-row [data-kind="boolean"], .tree-row [data-kind="null"] { color: var(--tree-constant); }
+.tree-row [data-kind="alias"] { color: var(--text-primary); font-style: italic; }
