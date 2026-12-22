@@ -8,9 +8,14 @@ import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { markTextMatches, type TextMatch } from "../../lib/textSearch";
 import { clearSearchMarks } from "../../lib/searchHighlight";
 import { useSearchStore } from "../../stores/searchStore";
+import { isTreePath } from "../../lib/dataTree";
+import { useTreeStore } from "../../stores/treeStore";
+import { TreeViewer } from "./TreeViewer";
 import { isJsonPath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
 
 interface Props {
+  /** ツリー表示の開閉などを、再読み込みの後も引き継ぐための目印 */
+  tabId?: string;
   filePath: string;
   isActive?: boolean;
 }
@@ -53,7 +58,8 @@ function ToggleButton({
   onClick,
   children,
 }: {
-  active: boolean;
+  /** 省略すると、切り替えではなく 1 回だけの操作になる */
+  active?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -73,7 +79,7 @@ function ToggleButton({
   );
 }
 
-export function TextViewer({ filePath, isActive = true }: Props) {
+export function TextViewer({ filePath, tabId = filePath, isActive = true }: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [wrap, setWrap] = useState(false);
   const [pretty, setPretty] = useState(false);
@@ -141,6 +147,17 @@ export function TextViewer({ filePath, isActive = true }: Props) {
     if (pretty && jumpPlace(filePath, "line")) setPretty(false);
   }
 
+  // ツリーでは行を指せないので、テキスト表示に戻す
+  const canShowTree = ready && !truncated && isTreePath(filePath);
+  const showTree = useTreeStore((s) => s.tabs[tabId]?.shown ?? false) && canShowTree;
+  useEffect(() => {
+    if (!isActive) return;
+    const tree = useTreeStore.getState().tabs[tabId];
+    if (tree?.shown && jumpSeq > tree.shownAtJump && jumpPlace(filePath, "line")) {
+      useTreeStore.getState().setShown(tabId, false);
+    }
+  }, [isActive, tabId, filePath, jumpSeq]);
+
   useEffect(() => {
     const el = bodyRef.current;
     if (!el || !isActive || !ready) return;
@@ -166,7 +183,7 @@ export function TextViewer({ filePath, isActive = true }: Props) {
     }
     useSearchStore.getState().setMatchCount(matches.length, index);
   }, [
-    isActive, ready, content, lines, pretty, truncated, filePath,
+    isActive, ready, showTree, content, lines, pretty, truncated, filePath,
     searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq,
   ]);
 
@@ -179,7 +196,7 @@ export function TextViewer({ filePath, isActive = true }: Props) {
     current.marks[0]?.scrollIntoView({ block: "center", inline: "nearest" });
     return () => current.marks.forEach((m) => m.removeAttribute("data-current"));
   }, [
-    isActive, ready, content, lines, searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq,
+    isActive, ready, showTree, content, lines, searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq,
     currentMatchIndex,
   ]);
 
@@ -205,7 +222,7 @@ export function TextViewer({ filePath, isActive = true }: Props) {
     if (scrolledRef.current?.seq === jumpSeq && scrolledRef.current.el === el) return;
     scrolledRef.current = { seq: jumpSeq, el };
     target?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [isActive, ready, content, lines, pretty, truncated, filePath, searchQuery, jumpSeq]);
+  }, [isActive, ready, showTree, content, lines, pretty, truncated, filePath, searchQuery, jumpSeq]);
 
   if (state.status === "loading") {
     return (
@@ -228,9 +245,23 @@ export function TextViewer({ filePath, isActive = true }: Props) {
         className="flex items-center gap-2 px-3 h-9 shrink-0 text-xs"
         style={{ backgroundColor: "var(--toolbar-bg)", borderBottom: "1px solid var(--border)", color: "var(--text-secondary)" }}
       >
-        <ToggleButton active={wrap} onClick={() => setWrap((v) => !v)}>折り返し</ToggleButton>
-        {prettyText !== null && (
-          <ToggleButton active={pretty} onClick={() => setPretty((v) => !v)}>JSON を整形</ToggleButton>
+        {canShowTree && (
+          <ToggleButton active={showTree} onClick={() => useTreeStore.getState().setShown(tabId, !showTree, jumpSeq)}>
+            ツリー
+          </ToggleButton>
+        )}
+        {showTree ? (
+          <>
+            <ToggleButton onClick={() => useTreeStore.getState().openAll(tabId)}>すべて開く</ToggleButton>
+            <ToggleButton onClick={() => useTreeStore.getState().closeAll(tabId)}>すべて閉じる</ToggleButton>
+          </>
+        ) : (
+          <>
+            <ToggleButton active={wrap} onClick={() => setWrap((v) => !v)}>折り返し</ToggleButton>
+            {prettyText !== null && (
+              <ToggleButton active={pretty} onClick={() => setPretty((v) => !v)}>JSON を整形</ToggleButton>
+            )}
+          </>
         )}
         <span className="ml-auto">
           {state.result.encoding} · {shown.split("\n").length.toLocaleString()} 行
@@ -241,29 +272,33 @@ export function TextViewer({ filePath, isActive = true }: Props) {
           ファイルが大きいため、先頭 5 MB だけを表示しています
         </div>
       )}
-      <div
-        ref={bodyRef}
-        // 検索の目印で書き換えた本文を React に差分更新させないよう、内容が変わったら作り直す
-        key={`${html ? "html" : "plain"}-${pretty}`}
-        className={`text-viewer flex-1 overflow-auto${wrap ? " text-viewer-wrap" : ""}`}
-        data-testid="text-viewer-body"
-      >
-        {content ? (
-          <div dangerouslySetInnerHTML={content} />
-        ) : (
-          <pre>
-            <code>
-              {lines!.map((line, i) => (
-                // 改行は行の外に置く。中に入れると、全部の行が横に並んだ幅になってしまう
-                <Fragment key={i}>
-                  {logMode ? <LogLineView line={line} /> : <span className="line">{line}</span>}
-                  {"\n"}
-                </Fragment>
-              ))}
-            </code>
-          </pre>
-        )}
-      </div>
+      {showTree ? (
+        <TreeViewer tabId={tabId} filePath={filePath} text={raw} isActive={isActive} />
+      ) : (
+        <div
+          ref={bodyRef}
+          // 検索の目印で書き換えた本文を React に差分更新させないよう、内容が変わったら作り直す
+          key={`${html ? "html" : "plain"}-${pretty}`}
+          className={`text-viewer flex-1 overflow-auto${wrap ? " text-viewer-wrap" : ""}`}
+          data-testid="text-viewer-body"
+        >
+          {content ? (
+            <div dangerouslySetInnerHTML={content} />
+          ) : (
+            <pre>
+              <code>
+                {lines!.map((line, i) => (
+                  // 改行は行の外に置く。中に入れると、全部の行が横に並んだ幅になってしまう
+                  <Fragment key={i}>
+                    {logMode ? <LogLineView line={line} /> : <span className="line">{line}</span>}
+                    {"\n"}
+                  </Fragment>
+                ))}
+              </code>
+            </pre>
+          )}
+        </div>
+      )}
     </div>
   );
 }
