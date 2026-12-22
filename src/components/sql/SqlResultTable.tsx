@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { VirtualTable } from "../csv/VirtualTable";
+import { useRowCopyMenu } from "../csv/useRowCopyMenu";
 import { compareForSort } from "../../lib/compareCellValues";
+import { csvCopyTable } from "../../lib/rowFormats";
 import type { SelectedCell } from "../../stores/csvStore";
 import type { SqlResult } from "../../types";
 
@@ -36,25 +38,42 @@ export function SqlResultTable({ result }: { result: SqlResult }) {
     [rows]
   );
 
+  const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
+    columnCount: result.columns.length,
+    selectedAnchor: selection?.anchor ?? null,
+    selectedFocus: selection?.focus ?? null,
+    onSelect: (anchor, focus) => setSelection({ anchor, focus }),
+    loadTable: (first, last) =>
+      csvCopyTable(
+        result.columns,
+        rows.slice(first, last + 1).map((r) => r.map((cell) => cell ?? "")),
+        "result"
+      ),
+  });
+
   return (
-    <VirtualTable
-      headers={result.columns}
-      rows={displayRows}
-      totalRows={displayRows.length}
-      columnWidths={columnWidths}
-      sort={sort}
-      pinnedCount={0}
-      selectedAnchor={selection?.anchor ?? null}
-      selectedFocus={selection?.focus ?? null}
-      onSort={handleSort}
-      onColumnResize={(i, width) => setColumnWidths((w) => ({ ...w, [i]: width }))}
-      onCellClick={(row, col, shift) =>
-        setSelection((prev) => ({
-          anchor: shift && prev ? prev.anchor : { row, col },
-          focus: { row, col },
-        }))
-      }
-      getCellStyle={getCellStyle}
-    />
+    <>
+      <VirtualTable
+        headers={result.columns}
+        rows={displayRows}
+        totalRows={displayRows.length}
+        columnWidths={columnWidths}
+        sort={sort}
+        pinnedCount={0}
+        selectedAnchor={selection?.anchor ?? null}
+        selectedFocus={selection?.focus ?? null}
+        onSort={handleSort}
+        onColumnResize={(i, width) => setColumnWidths((w) => ({ ...w, [i]: width }))}
+        onCellClick={(row, col, shift) =>
+          setSelection((prev) => ({
+            anchor: shift && prev ? prev.anchor : { row, col },
+            focus: { row, col },
+          }))
+        }
+        getCellStyle={getCellStyle}
+        onRowContextMenu={onRowContextMenu}
+      />
+      {rowCopyMenu}
+    </>
   );
 }

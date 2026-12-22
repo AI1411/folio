@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { SqlPanel } from "../SqlPanel";
+import { copyText } from "../../../lib/clipboard";
 import { useSqlStore } from "../../../stores/sqlStore";
 import { useTabStore } from "../../../stores/tabStore";
 
@@ -9,13 +10,19 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 // jsdom では表の大きさが 0 になり、仮想スクロールの行が描画されない
 vi.mock("../../csv/VirtualTable", () => ({
-  VirtualTable: ({ headers, rows, onSort }: { headers: string[]; rows: string[][]; onSort: (i: number) => void }) => (
+  VirtualTable: ({ headers, rows, onSort, onRowContextMenu }: {
+    headers: string[];
+    rows: string[][];
+    onSort: (i: number) => void;
+    onRowContextMenu: (row: number, e: React.MouseEvent) => void;
+  }) => (
     <div>
       {headers.map((h, i) => <button key={h} onClick={() => onSort(i)}>{`sort ${h}`}</button>)}
-      <div data-testid="rows">{rows.map((r) => r.join(",")).join(" / ")}</div>
+      <div data-testid="rows" onContextMenu={(e) => onRowContextMenu(1, e)}>{rows.map((r) => r.join(",")).join(" / ")}</div>
     </div>
   ),
 }));
+vi.mock("../../../lib/clipboard", () => ({ copyText: vi.fn().mockResolvedValue(undefined) }));
 const mockInvoke = vi.mocked(invoke);
 
 beforeEach(() => {
@@ -46,6 +53,15 @@ describe("SqlPanel", () => {
     expect(screen.getByRole("status").textContent).toContain("先頭の 3 行を表示");
     fireEvent.click(screen.getByText("sort n"));
     expect(screen.getByTestId("rows").textContent).toBe("9 / 10 / NULL");
+  });
+
+  it("結果の行を右クリックでコピーする。NULL は文字の NULL にしない", async () => {
+    render(<SqlPanel />);
+    await screen.findByText("単価 (円)");
+    fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
+    fireEvent.contextMenu(await screen.findByTestId("rows"));
+    await act(async () => { fireEvent.click(screen.getByText(/JSON でコピー/)); });
+    expect(JSON.parse(vi.mocked(copyText).mock.calls[0][0])).toEqual([{ n: null }]);
   });
 
   it("選んでいる部分だけを実行する", async () => {
