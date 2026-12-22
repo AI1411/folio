@@ -313,3 +313,39 @@ export interface FileHits {
   hits: SearchHit[];
   truncated: boolean;
 }
+
+// ─── SQL (Rust の sql_commands.rs に対応) ─────────────────────────────────────
+
+export interface SqlTable {
+  name: string;
+  path: string;
+  /** Excel のときだけ入る */
+  sheet: string | null;
+}
+
+export interface SqlTables {
+  tables: SqlTable[];
+  /** 読めなかったファイル */
+  errors: { path: string; message: string }[];
+}
+
+export interface SqlColumn {
+  name: string;
+  /** SQL にそのまま書ける形 (必要なら "" で囲んである) */
+  sql: string;
+  kind: "integer" | "real" | "text" | "mixed";
+}
+
+export interface SqlTableInfo {
+  columns: SqlColumn[];
+  rows: number;
+}
+
+export interface SqlResult {
+  columns: string[];
+  /** NULL は null */
+  rows: (string | null)[][];
+  /** 上限を超えたので、先頭だけが入っている */
+  truncated: boolean;
+  elapsed_ms: number;
+}
