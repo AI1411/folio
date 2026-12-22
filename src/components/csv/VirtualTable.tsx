@@ -86,6 +86,10 @@ export function VirtualTable({
     startWidth: number;
   } | null>(null);
 
+  // 右クリック (Control を押しながらのクリックを含む) に続けて click も届く環境がある。
+  // それで選択が変わらないよう、次にボタンを押すまでの click は無視する
+  const contextMenuOpenedRef = useRef(false);
+
   // Prefer totalRows so the scrollbar reflects the full indexed file;
   // unloaded rows render blank until onScrollEnd appends via seek-based chunks.
   const virtualCount = Math.max(rows.length, totalRows);
@@ -395,10 +399,14 @@ export function VirtualTable({
                 transform: `translateY(${virtualRow.start}px)`,
                 borderBottom: "1px solid var(--border-color)",
               }}
+              onMouseDown={() => {
+                contextMenuOpenedRef.current = false;
+              }}
               onContextMenu={
                 onRowContextMenu &&
                 ((e) => {
                   e.preventDefault();
+                  contextMenuOpenedRef.current = true;
                   onRowContextMenu(virtualRow.index, e);
                 })
               }
@@ -448,9 +456,10 @@ export function VirtualTable({
                               : undefined,
                           }),
                     }}
-                    onClick={(e) =>
-                      onCellClick(virtualRow.index, colIdx, e.shiftKey)
-                    }
+                    onClick={(e) => {
+                      if (contextMenuOpenedRef.current) return;
+                      onCellClick(virtualRow.index, colIdx, e.shiftKey);
+                    }}
                     title={row?.[colIdx] ?? ""}
                   >
                     <span

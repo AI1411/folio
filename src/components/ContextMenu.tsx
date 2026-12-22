@@ -70,7 +70,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
             key={i}
             role="menuitem"
             tabIndex={0}
-            className="w-full text-left px-3 py-1.5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="block w-full whitespace-nowrap text-left px-3 py-1.5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
             disabled={item.disabled}
             aria-disabled={item.disabled}
             onClick={() => {

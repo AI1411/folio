@@ -426,6 +426,21 @@ describe("CsvViewer の行のコピー", () => {
     expect([selectedAnchor, selectedFocus]).toEqual([{ row: 2, col: 0 }, { row: 2, col: 1 }]);
   });
 
+  it("右クリックに続けて click が届いても、選択範囲を保つ", async () => {
+    const container = await open([["3", "c"], ["1", "a"], ["2", "b"]]);
+    const target = cellAt(container, "c");
+    fireEvent.click(target);
+    fireEvent.click(cellAt(container, "a"), { shiftKey: true });
+    fireEvent.mouseDown(target, { button: 2 });
+    fireEvent.contextMenu(target);
+    fireEvent.click(target);
+    expect(useCsvStore.getState().tabs.t1.selectedFocus).toEqual({ row: 1, col: 1 });
+
+    fireEvent.mouseDown(cellAt(container, "b"));
+    fireEvent.click(cellAt(container, "b"));
+    expect(useCsvStore.getState().tabs.t1.selectedAnchor).toEqual({ row: 2, col: 1 });
+  });
+
   it("並べ替え中は、表示している順でコピーする", async () => {
     const container = await open([["3", "c"], ["1", "a"], ["2", "b"]]);
     await act(async () => {
