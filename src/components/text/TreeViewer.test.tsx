@@ -140,6 +140,14 @@ describe("ツリー表示", () => {
     expect(screen.getByRole("tree")).toBeTruthy();
   });
 
+  it("行番号で開かれたときも、テキスト表示に戻してその行を指す", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    await openTree(JSON_TEXT);
+    act(() => useSearchStore.getState().goToLine("/tmp/x.json", 2));
+    expect(screen.queryByRole("tree")).toBeNull();
+    expect(screen.getByTestId("text-viewer-body").querySelector("[data-target-line]")?.textContent).toBe('"total": 1');
+  });
+
   it("再読み込みしても、開閉と選択を保つ", async () => {
     const { unmount } = await openTree(JSON_TEXT);
     fireEvent.click(within(row("0")).getByRole("button"));

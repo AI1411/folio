@@ -222,7 +222,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true }: Prop
     if (scrolledRef.current?.seq === jumpSeq && scrolledRef.current.el === el) return;
     scrolledRef.current = { seq: jumpSeq, el };
     target?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [isActive, ready, content, lines, pretty, truncated, filePath, searchQuery, jumpSeq]);
+  }, [isActive, ready, showTree, content, lines, pretty, truncated, filePath, searchQuery, jumpSeq]);
 
   if (state.status === "loading") {
     return (
