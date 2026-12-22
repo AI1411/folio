@@ -122,6 +122,31 @@ body {
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
+/* ─── PDF のテキストレイヤー (文字の選択と検索の目印) ───
+   描画済みの文字にぴったり重ねるため、pdf.js の pdf_viewer.css と同じ配置にする */
+.textLayer {
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+.textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.textLayer mark {
+  color: transparent !important;
+  opacity: 0.45;
+}
+
 /* ─── Markdown Body ──────────────────────────────────────────────────── */
 .markdown-body {
   font-size: 15px;
@@ -251,6 +276,13 @@ mark[data-search-match] {
   min-width: 100%;
   padding-right: 16px;
 }
+mark[data-search-match] {
+  color: #000;
+  background-color: #fef08a;
+  border-radius: 2px;
+}
+mark[data-current] { background-color: #f59e0b; }
+.text-viewer mark { scroll-margin-inline: 4em; }
 .text-viewer .line::before {
   counter-increment: ln;
   content: counter(ln);

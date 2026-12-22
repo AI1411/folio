@@ -2,8 +2,9 @@ import { useEffect, useCallback, useMemo, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCsvStore } from "../../stores/csvStore";
 import { useSearchStore } from "../../stores/searchStore";
-import { useSettingsStore } from "../../stores/settingsStore";
 import { showError } from "../../stores/toastStore";
+import { csvDelimiter } from "../../lib/csvDelimiter";
+import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import type { CellMatch } from "../../stores/searchStore";
 import { VirtualTable, ROW_HEIGHT } from "./VirtualTable";
 import { FilterPopover } from "./FilterPopover";
@@ -14,17 +15,6 @@ import type React from "react";
 
 const CHUNK_SIZE = 200;
 const INITIAL_LIMIT = 100;
-
-/**
- * Rust に渡す区切り文字。.tsv は設定に関係なくタブ区切りとして読む
- * (既定の区切り文字を "," などに固定していると、TSV が 1 列になってしまう)。
- * それ以外は設定に従い、"auto" なら null を渡して Rust に判定させる。
- */
-function csvDelimiter(filePath: string): string | null {
-  if (/\.tsv$/i.test(filePath)) return "\t";
-  const d = useSettingsStore.getState().csvSettings.defaultDelimiter;
-  return d === "auto" ? null : d;
-}
 
 interface CsvViewerProps {
   tabId: string;
@@ -367,7 +357,8 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
   const searchCaseSensitive = useSearchStore((s) => s.options.caseSensitive);
   const cellMatches = useSearchStore((s) => s.cellMatches);
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
-  const scrollToRowRef = useRef<((index: number) => void) | null>(null);
+  const jumpSeq = useSearchStore((s) => s.jumpSeq);
+  const scrollToRowRef = useRef<((index: number, col?: number) => void) | null>(null);
 
   // ソート中に全行が揃っていない場合、検索のために全行をロードして sortedRows 相当を確保
   useEffect(() => {
@@ -431,9 +422,29 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
           sortAscending:
             latest?.sort != null ? latest.sort.direction === "asc" : null,
         });
-        if (!cancelled) {
-          useSearchStore.getState().setCellMatches(matches);
+        if (cancelled) return;
+        // フォルダ内検索から開いたときは、選んだセルを指す。並べ替え中は元の行番号で探す
+        const place = jumpPlace(filePath, "cell");
+        let index = 0;
+        if (place && place.row !== null) {
+          const sourceRows = latest?.sort
+            ? latest.sortedSourceRows
+            : latest?.filters.length
+              ? latest.filteredSourceRows
+              : null;
+          index = matches.findIndex(
+            (m) => m.col === place.col && (sourceRows?.[m.row] ?? m.row) === place.row
+          );
+          if (index < 0) {
+            index = 0;
+            notifyJumpMissed(
+              latest?.filters.length
+                ? "絞り込みで隠れている行です。絞り込みを解除すると表示できます"
+                : "この箇所が見つかりません。検索した後にファイルが変わった可能性があります"
+            );
+          }
         }
+        useSearchStore.getState().setCellMatches(matches, index);
       } catch (err) {
         if (!cancelled) {
           useSearchStore.getState().setCellMatches([]);
@@ -460,15 +471,14 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
     tabState?.filteredRows,
     tabState?.loadedRows,
     tabState?.data?.meta.total_rows,
+    jumpSeq,
   ]);
 
   useEffect(() => {
     if (!isActive) return;
-    const matches = useSearchStore.getState().cellMatches;
-    if (matches.length === 0 || !scrollToRowRef.current) return;
-    const match = matches[currentMatchIndex];
-    if (match) scrollToRowRef.current(match.row);
-  }, [isActive, currentMatchIndex]);
+    const match = cellMatches[currentMatchIndex];
+    if (match) scrollToRowRef.current?.(match.row, match.col);
+  }, [isActive, currentMatchIndex, cellMatches]);
 
   const cellMatchSet = useMemo(() => {
     const set = new Set<string>();

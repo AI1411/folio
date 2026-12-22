@@ -3,6 +3,9 @@ import { useMarkdownStore } from "../../stores/markdownStore";
 import { useTabStore } from "../../stores/tabStore";
 import { showError } from "../../stores/toastStore";
 import { readMarkdown, saveMarkdown, renderMarkdownString } from "../../lib/markdownCommands";
+import { useSearchStore } from "../../stores/searchStore";
+import { jumpPlace } from "../../lib/searchJump";
+import { buildRegex } from "../../lib/searchHighlight";
 import { useShortcuts } from "../../hooks/useShortcuts";
 import { RenderedView } from "./RenderedView";
 import { TocSidebar } from "./TocSidebar";
@@ -19,6 +22,7 @@ interface MarkdownViewerProps {
 export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownViewerProps) {
   const tab = useMarkdownStore((s) => s.tabs[tabId]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<HTMLTextAreaElement>(null);
   const isSavingRef = useRef(false);
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
   const [liveHtml, setLiveHtml] = useState<string | null>(null);
@@ -65,6 +69,26 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
     const timer = setTimeout(() => renderPreview(content), 300);
     return () => clearTimeout(timer);
   }, [tab?.editContent, tab?.data?.raw, tab?.viewMode, tabId]);
+
+  // ソース表示には検索の目印を付けられないので、フォルダ内検索で選んだ箇所を選択状態にする
+  const jumpSeq = useSearchStore((s) => s.jumpSeq);
+  const selectedSeqRef = useRef(0);
+  const sourceShown = tab?.viewMode === "source" && Boolean(tab.data) && !tab.isLoading;
+  useEffect(() => {
+    const el = sourceRef.current;
+    if (!isActive || !sourceShown || !el || selectedSeqRef.current === jumpSeq) return;
+    selectedSeqRef.current = jumpSeq;
+    const place = jumpPlace(filePath, "line");
+    if (!place) return;
+    const lines = el.value.split("\n");
+    const line = Math.min(place.line, lines.length - 1);
+    const { query, options } = useSearchStore.getState();
+    const found = buildRegex(query, options)?.exec(lines[line]);
+    const start = lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + (found?.index ?? 0);
+    el.focus();
+    el.setSelectionRange(start, start + (found?.[0].length ?? 0));
+    el.scrollTop = (line / lines.length) * el.scrollHeight - el.clientHeight / 2;
+  }, [isActive, sourceShown, jumpSeq, filePath]);
 
   function handleScroll() {
     if (!tab?.data?.toc || !containerRef.current) return;
@@ -226,6 +250,8 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
             <RenderedView
               html={tab.data.html}
               filePath={filePath}
+              source={tab.data.raw}
+              isActive={isActive}
               containerRef={containerRef}
               onScroll={() => handleScroll()}
             />
@@ -233,7 +259,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
         )}
 
         {viewMode === "source" && (
-          <SourceEditor content={editValue} onChange={handleContentChange} />
+          <SourceEditor content={editValue} onChange={handleContentChange} containerRef={sourceRef} />
         )}
 
         {viewMode === "split" && (
@@ -241,6 +267,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
             content={editValue}
             html={liveHtml ?? tab.data.html}
             filePath={filePath}
+            isActive={isActive}
             onChange={handleContentChange}
           />
         )}

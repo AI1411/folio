@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useSearchStore } from "../../stores/searchStore";
+import type { PdfMatch } from "../../stores/searchStore";
 import { highlightTextNodes, clearSearchMarks, applyMarkStyles } from "../../lib/searchHighlight";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { TextLayer } from "pdfjs-dist";
@@ -44,6 +45,11 @@ interface PdfCanvasProps {
   onAnnotationDelete: (pageIndex: number, id: string) => void;
   onAnnotationSelect: (id: string | null) => void;
 }
+
+/** PdfViewer がページの先頭へ動かし終えるまでの時間 (ミリ秒) */
+const PAGE_SCROLL_MS = 450;
+/** 最後に画面の中央へ動かした一致 */
+let lastRevealed: PdfMatch | null = null;
 
 export function PdfCanvas({
   pdfDocument,
@@ -115,6 +121,8 @@ export function PdfCanvas({
       textDiv.innerHTML = "";
       textDiv.style.width = `${viewport.width}px`;
       textDiv.style.height = `${viewport.height}px`;
+      // pdf.js はこの変数から文字の大きさを決める。無いと文字の位置が描画とずれる
+      textDiv.style.setProperty("--scale-factor", String(viewport.scale));
 
       textLayer = new TextLayer({
         textContentSource: page.streamTextContent(),
@@ -165,6 +173,15 @@ export function PdfCanvas({
       localCurrent = Math.min(current.matchIndexOnPage, marks.length - 1);
     }
     applyMarkStyles(marks, localCurrent);
+
+    // ページが画面より大きいと、ページへ移動しただけでは一致した箇所が見えないことがある。
+    // スクロールで外れたページが描き直されたときは引き戻さないよう、一致ごとに 1 度だけ動かす
+    if (localCurrent < 0 || current === lastRevealed) return;
+    const timer = setTimeout(() => {
+      lastRevealed = current;
+      marks[localCurrent].scrollIntoView({ block: "center", behavior: "smooth" });
+    }, PAGE_SCROLL_MS);
+    return () => clearTimeout(timer);
   }, [
     isRendering,
     searchIsOpen,

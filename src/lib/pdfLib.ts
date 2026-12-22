@@ -7,6 +7,25 @@ import type { OutlineItem, PdfInfo } from "../types";
 // Initialize PDF.js worker once at module load time
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
+// 日本語などの PDF には、文字コード表 (CMap) を埋め込まずに名前だけで参照するものがある。
+// 表がないと、文字を表示することも検索することもできない
+const cmapUrls = import.meta.glob<string>("/node_modules/pdfjs-dist/cmaps/*.bcmap", {
+  // 小さい表も data: の URL にしない (CSP の connect-src で読めないため)
+  query: "?url&no-inline",
+  import: "default",
+  eager: true,
+});
+
+class BundledCMapReaderFactory {
+  async fetch({ name }: { name: string }) {
+    const url = cmapUrls[`/node_modules/pdfjs-dist/cmaps/${name}.bcmap`];
+    if (!url) throw new Error(`Unknown CMap: ${name}`);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Failed to load CMap: ${name}`);
+    return { cMapData: new Uint8Array(await response.arrayBuffer()), isCompressed: true };
+  }
+}
+
 /** pdf.js outline node shape (subset we use). */
 export type PdfJsOutlineNode = {
   title: string;
@@ -23,7 +42,11 @@ export async function loadPdfDocument(
 ): Promise<PDFDocumentProxy> {
   const buffer = await invoke<ArrayBuffer>("read_pdf_bytes", { path: filePath });
   const bytes = new Uint8Array(buffer);
-  return pdfjsLib.getDocument({ data: bytes }).promise;
+  return pdfjsLib.getDocument({
+    data: bytes,
+    CMapReaderFactory: BundledCMapReaderFactory,
+    useWorkerFetch: false,
+  }).promise;
 }
 
 async function destToPageIndex(

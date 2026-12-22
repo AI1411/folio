@@ -31,7 +31,7 @@ function renderViewer(tab: Tab, isActive: boolean) {
     return <ImageViewer key={`${tab.id}-${tab.reloadCount}`} tabId={tab.id} filePath={tab.filePath} />;
   }
   if (tab.format === "text") {
-    return <TextViewer key={`${tab.id}-${tab.reloadCount}`} filePath={tab.filePath} />;
+    return <TextViewer key={`${tab.id}-${tab.reloadCount}`} filePath={tab.filePath} isActive={isActive} />;
   }
   return (
     <div

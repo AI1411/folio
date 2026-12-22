@@ -29,7 +29,8 @@ interface VirtualTableProps {
   frozenRows?: string[][];
   frozenRowCount?: number;
   getCellStyle?: (rowIdx: number, colIdx: number) => React.CSSProperties;
-  scrollToRowRef?: React.MutableRefObject<((index: number) => void) | null>;
+  /** 指定した行 (と列) が見える位置へ動かす関数を受け取る */
+  scrollToRowRef?: React.MutableRefObject<((index: number, col?: number) => void) | null>;
   /** 最初に表示するスクロール位置。再読み込みで表を作り直したときに、前の位置から表示し直す */
   initialScroll?: ScrollPosition | null;
   /** 表が画面から外れるときに、最後のスクロール位置を渡す */
@@ -97,13 +98,6 @@ export function VirtualTable({
     initialOffset: initialScroll?.top ?? 0,
   });
 
-  useEffect(() => {
-    if (scrollToRowRef) {
-      scrollToRowRef.current = (index: number) =>
-        rowVirtualizer.scrollToIndex(index, { align: "center" });
-    }
-  }, [rowVirtualizer, scrollToRowRef]);
-
   // 可視末尾が未ロードなら索引付きチャンク読み込みを要求
   useEffect(() => {
     const el = parentRef.current;
@@ -164,6 +158,15 @@ export function VirtualTable({
   }, [colVirtualizer, columnWidths]);
 
   const pinned = Math.min(pinnedCount, headers.length);
+  useEffect(() => {
+    if (!scrollToRowRef) return;
+    scrollToRowRef.current = (index, col) => {
+      rowVirtualizer.scrollToIndex(index, { align: "center" });
+      // ピン留め列は常に見えている
+      if (col !== undefined && col >= pinned) colVirtualizer.scrollToIndex(col, { align: "center" });
+    };
+  }, [rowVirtualizer, colVirtualizer, pinned, scrollToRowRef]);
+
   const visibleCols = colVirtualizer
     .getVirtualItems()
     .map((c) => c.index)

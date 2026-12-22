@@ -572,7 +572,7 @@ pub(crate) fn sort_rows(rows: &mut [Vec<String>], column_index: usize, direction
 }
 
 /// Build a search regex mirroring frontend `buildRegex`.
-fn build_search_regex(
+pub(crate) fn build_search_regex(
     query: &str,
     use_regex: bool,
     case_sensitive: bool,

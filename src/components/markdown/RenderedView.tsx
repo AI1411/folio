@@ -9,6 +9,7 @@ import { useSearchStore } from "../../stores/searchStore";
 import { useTabStore, useRecentFilesStore, showError } from "../../stores";
 import type { RecentFile } from "../../stores";
 import { highlightTextNodes, clearSearchMarks, applyMarkStyles } from "../../lib/searchHighlight";
+import { findMarkForLine, jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { errorMessage } from "../../lib/errorUtils";
 import { getHighlighter } from "../../lib/highlighter";
 
@@ -81,11 +82,14 @@ export function classifyMarkdownHref(href: string): {
 interface RenderedViewProps {
   html: string;
   filePath: string;
+  /** html の元になった Markdown。フォルダ内検索で選んだ行を探すのに使う */
+  source?: string;
+  isActive?: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
   onScroll?: () => void;
 }
 
-export function RenderedView({ html, filePath, containerRef, onScroll }: RenderedViewProps) {
+export function RenderedView({ html, filePath, source = "", isActive = true, containerRef, onScroll }: RenderedViewProps) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [postProcessKey, setPostProcessKey] = useState(0);
   const searchMarksRef = useRef<HTMLElement[]>([]);
@@ -260,10 +264,20 @@ export function RenderedView({ html, filePath, containerRef, onScroll }: Rendere
   const searchUseRegex = useSearchStore((s) => s.options.useRegex);
   const searchCaseSensitive = useSearchStore((s) => s.options.caseSensitive);
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
+  const jumpSeq = useSearchStore((s) => s.jumpSeq);
+
+  const showCurrentMark = useCallback(() => {
+    const marks = searchMarksRef.current;
+    if (marks.length === 0) return;
+    const idx = useSearchStore.getState().currentMatchIndex % marks.length;
+    applyMarkStyles(marks, idx);
+    marks[idx].scrollIntoView({ behavior: "smooth", block: "center" });
+  }, []);
 
   useEffect(() => {
     const el = innerRef.current;
-    if (!el) return;
+    // 裏のタブが件数を書き換えると、表示中のタブの検索結果が壊れる
+    if (!el || !isActive) return;
     clearSearchMarks(el);
     searchMarksRef.current = [];
 
@@ -272,19 +286,30 @@ export function RenderedView({ html, filePath, containerRef, onScroll }: Rendere
       return;
     }
 
-    const marks = highlightTextNodes(el, searchQuery, {
-      useRegex: searchUseRegex,
-      caseSensitive: searchCaseSensitive,
-    });
+    const options = { useRegex: searchUseRegex, caseSensitive: searchCaseSensitive };
+    const marks = highlightTextNodes(el, searchQuery, options);
     searchMarksRef.current = marks;
-    useSearchStore.getState().setMatchCount(marks.length);
 
-    if (marks.length > 0) {
-      const idx = currentMatchIndex % marks.length;
-      applyMarkStyles(marks, idx);
-      marks[idx].scrollIntoView({ behavior: "smooth", block: "center" });
+    let index = 0;
+    const place = jumpPlace(filePath, "line");
+    if (place) {
+      const found = findMarkForLine(marks, el, source, place.line, searchQuery, options);
+      index = Math.max(found, 0);
+      // 数式や図の描画が済むまでは、見つからなくても確定しない
+      if (found < 0 && postProcessKey > 0) {
+        notifyJumpMissed("プレビューには出ない箇所です。「ソース」に切り替えると確認できます");
+      }
     }
-  }, [postProcessKey, searchIsOpen, searchQuery, searchUseRegex, searchCaseSensitive, currentMatchIndex]);
+    useSearchStore.getState().setMatchCount(marks.length, index);
+    showCurrentMark();
+  }, [
+    postProcessKey, isActive, searchIsOpen, searchQuery, searchUseRegex, searchCaseSensitive,
+    jumpSeq, filePath, source, showCurrentMark,
+  ]);
+
+  useEffect(() => {
+    if (isActive) showCurrentMark();
+  }, [isActive, currentMatchIndex, showCurrentMark]);
 
   return (
     <div
