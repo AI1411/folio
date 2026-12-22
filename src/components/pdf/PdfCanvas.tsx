@@ -121,6 +121,8 @@ export function PdfCanvas({
       textDiv.innerHTML = "";
       textDiv.style.width = `${viewport.width}px`;
       textDiv.style.height = `${viewport.height}px`;
+      // pdf.js はこの変数から文字の大きさを決める。無いと文字の位置が描画とずれる
+      textDiv.style.setProperty("--scale-factor", String(viewport.scale));
 
       textLayer = new TextLayer({
         textContentSource: page.streamTextContent(),
