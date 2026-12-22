@@ -85,6 +85,26 @@ describe("TextViewer", () => {
       expect(screen.getByText("JSON を整形")).toHaveAttribute("aria-pressed", "false");
     });
 
+    it("行番号で開いた行を強調し、タブを戻しただけではスクロールし直さない", async () => {
+      readImpl = () => Promise.resolve(result("a\nb\nc"));
+      const view = render(<TextViewer filePath="/tmp/x.log" />);
+      await screen.findByText(/3 行/);
+      const target = () => screen.getByTestId("text-viewer-body").querySelector("[data-target-line]")?.textContent;
+      act(() => useSearchStore.getState().goToLine("/tmp/x.log", 1));
+      expect(target()).toBe("b");
+      expect(useSearchStore.getState().isOpen).toBe(false);
+      view.rerender(<TextViewer filePath="/tmp/x.log" isActive={false} />);
+      view.rerender(<TextViewer filePath="/tmp/x.log" />);
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+      act(() => useSearchStore.getState().goToLine("/tmp/x.log", 99));
+      expect(target()).toBe("c");
+      act(() => {
+        useSearchStore.getState().setOpen(true);
+        useSearchStore.getState().setQuery("a");
+      });
+      expect(target()).toBeUndefined();
+    });
+
     it("裏のタブは、表示中のタブの件数を書き換えない", async () => {
       readImpl = () => Promise.resolve(result("error"));
       render(<TextViewer filePath="/tmp/x.log" isActive={false} />);

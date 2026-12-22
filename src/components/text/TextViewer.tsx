@@ -183,6 +183,30 @@ export function TextViewer({ filePath, isActive = true }: Props) {
     currentMatchIndex,
   ]);
 
+  // ── 行番号の指定 (main.rs:120) ──
+  const scrolledRef = useRef<{ seq: number; el: HTMLElement } | null>(null);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el || !isActive || !ready) return;
+    el.querySelector("[data-target-line]")?.removeAttribute("data-target-line");
+    const place = pretty || searchQuery ? null : jumpPlace(filePath, "line");
+    if (!place) return;
+    const lineEls = el.querySelectorAll(".line");
+    const target = lineEls[Math.min(place.line, lineEls.length - 1)];
+    target?.setAttribute("data-target-line", "true");
+    if (place.line >= lineEls.length) {
+      notifyJumpMissed(
+        truncated
+          ? "この行は先頭 5 MB より後ろにあるため表示できません"
+          : `このファイルは ${lineEls.length.toLocaleString()} 行までです`
+      );
+    }
+    // タブを戻したときなどに、読んでいた位置から引き戻さない
+    if (scrolledRef.current?.seq === jumpSeq && scrolledRef.current.el === el) return;
+    scrolledRef.current = { seq: jumpSeq, el };
+    target?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [isActive, ready, content, lines, pretty, truncated, filePath, searchQuery, jumpSeq]);
+
   if (state.status === "loading") {
     return (
       <div className="flex-1 flex items-center justify-center text-sm" style={{ color: "var(--text-secondary)", backgroundColor: "var(--viewer-bg)" }}>

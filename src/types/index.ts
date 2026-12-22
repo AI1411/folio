@@ -288,6 +288,13 @@ export interface SearchFileList {
   truncated: boolean;
 }
 
+/** ⌘P の候補にする、フォルダの中のファイル */
+export interface FolderFileList {
+  /** フォルダからの相対パス */
+  files: string[];
+  truncated: boolean;
+}
+
 /** 見つかった場所。番号はすべて 0 始まり */
 export type HitPlace =
   /** row が null なら CSV の見出し行。sheet は Excel のときだけ入る */
