@@ -4,7 +4,7 @@ import type { HitPlace } from "../types";
 import { buildRegex } from "./searchHighlight";
 import type { SearchOptions } from "../stores/searchStore";
 
-/** フォルダ内検索の結果から開いた場所。このファイル宛てで、種類が合うときだけ返す */
+/** フォルダ内検索の結果や、行番号の指定で開いた場所。このファイル宛てで、種類が合うときだけ返す */
 export function jumpPlace<K extends HitPlace["kind"]>(
   filePath: string,
   kind: K

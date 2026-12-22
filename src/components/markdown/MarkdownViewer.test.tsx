@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import { MarkdownViewer } from "./MarkdownViewer";
 import { useMarkdownStore } from "../../stores/markdownStore";
+import { useSearchStore } from "../../stores/searchStore";
 
 vi.mock("./RenderedView", () => ({
   RenderedView: ({
@@ -365,5 +366,18 @@ describe("MarkdownViewer の既定の表示", () => {
     render(<MarkdownViewer tabId="t9" filePath="/note.md" />);
     expect(((await screen.findByRole("textbox")) as HTMLTextAreaElement).value).toBe("# hi");
     useSettingsStore.setState({ markdownSettings: { defaultView: "preview" } });
+  });
+
+  it("行番号で開くと、ソース表示に切り替えてその行を選ぶ", async () => {
+    const { readMarkdown } = await import("../../lib/markdownCommands");
+    vi.mocked(readMarkdown).mockResolvedValueOnce({
+      html: "<p>x</p>", toc: [], frontmatter: null, raw: "# 題\n\n3 行目\n4", encoding: "UTF-8",
+    });
+    useSearchStore.getState().goToLine("/a.md", 2);
+    render(<MarkdownViewer tabId="md" filePath="/a.md" />);
+    const editor = await screen.findByRole<HTMLTextAreaElement>("textbox");
+    expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe("3 行目");
+    // 読み直したときに、もう一度ソース表示へ引き戻さない
+    expect(useSearchStore.getState().jump).toBeNull();
   });
 });
