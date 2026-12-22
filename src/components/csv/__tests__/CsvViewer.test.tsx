@@ -33,6 +33,7 @@ function csvData(entries: Array<{ row: string[]; source: number }>, withSourceRo
 }
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn(() => Promise.resolve()) }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     calls.push({ cmd, args });
@@ -58,11 +59,13 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { CsvViewer } from "../CsvViewer";
 import { ROW_HEIGHT } from "../VirtualTable";
 import { useCsvStore } from "../../../stores/csvStore";
 import { useSettingsStore } from "../../../stores/settingsStore";
 import { useSearchStore } from "../../../stores/searchStore";
+import { useToastStore } from "../../../stores/toastStore";
 
 const TOTAL = 250;
 /** 1 列だけの表。値は 250, 249, ..., 1 の順 */
@@ -377,5 +380,78 @@ describe("CsvViewer の既定の区切り文字", () => {
     render(<CsvViewer tabId="t5" filePath="/data.csv" />);
     await act(async () => {});
     expect(calls.find((c) => c.cmd === "read_csv")?.args.delimiter).toBeNull();
+  });
+});
+
+describe("CsvViewer の行のコピー", () => {
+  const cellAt = (container: HTMLElement, text: string) =>
+    container.querySelector<HTMLElement>(`.cursor-pointer[title="${text}"]`)!;
+  const copied = () => vi.mocked(writeText).mock.lastCall?.[0];
+
+  async function copyAs(target: HTMLElement, label: string) {
+    fireEvent.contextMenu(target);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
+    });
+  }
+
+  async function open(rows: string[][]) {
+    table.headers = ["id", "name"];
+    table.rows = rows;
+    const { container } = render(<CsvViewer tabId="t1" filePath="/dir/users.csv" />);
+    await act(async () => {});
+    return container;
+  }
+
+  beforeEach(() => {
+    vi.mocked(writeText).mockReset().mockResolvedValue(undefined);
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("範囲選択した行を、選んだ列にかかわらず全列コピーする", async () => {
+    const container = await open([["3", "c"], ["1", "a"], ["2", "b"]]);
+    fireEvent.click(cellAt(container, "c"));
+    fireEvent.click(cellAt(container, "a"), { shiftKey: true });
+    await copyAs(cellAt(container, "3"), "2 行を SQL の INSERT 文でコピー");
+    expect(copied()).toBe("INSERT INTO users (id, name) VALUES\n  (3, 'c'),\n  (1, 'a');");
+    expect(useToastStore.getState().toasts[0]?.message).toBe("2 行を SQL の INSERT 文でコピーしました");
+  });
+
+  it("選択範囲の外を右クリックすると、その行だけを選んでコピーする", async () => {
+    const container = await open([["3", "c"], ["1", "a"], ["2", "b"]]);
+    fireEvent.click(cellAt(container, "c"));
+    await copyAs(cellAt(container, "b"), "1 行を JSON でコピー");
+    expect(JSON.parse(copied()!)).toEqual([{ id: 2, name: "b" }]);
+    const { selectedAnchor, selectedFocus } = useCsvStore.getState().tabs.t1;
+    expect([selectedAnchor, selectedFocus]).toEqual([{ row: 2, col: 0 }, { row: 2, col: 1 }]);
+  });
+
+  it("並べ替え中は、表示している順でコピーする", async () => {
+    const container = await open([["3", "c"], ["1", "a"], ["2", "b"]]);
+    await act(async () => {
+      fireEvent.click(sortButtons(container)[0]);
+    });
+    fireEvent.click(cellAt(container, "a"));
+    fireEvent.click(cellAt(container, "b"), { shiftKey: true });
+    await copyAs(cellAt(container, "a"), "2 行を Markdown の表でコピー");
+    expect(copied()).toBe("| id | name |\n| --- | --- |\n| 1 | a |\n| 2 | b |");
+  });
+
+  it("まだ読み込んでいない行も、読み込んでからコピーする", async () => {
+    const container = await open(Array.from({ length: TOTAL }, (_, i) => [String(i), "x"]));
+    act(() => useCsvStore.getState().setSelection("t1", { row: 0, col: 0 }, { row: TOTAL - 1, col: 0 }));
+    expect(useCsvStore.getState().tabs.t1.loadedRows).toBeLessThan(TOTAL);
+    await copyAs(cellAt(container, "0"), "250 行を JSON でコピー");
+    const rows = JSON.parse(copied()!) as Array<{ id: number }>;
+    expect(rows.map((r) => r.id)).toEqual(Array.from({ length: TOTAL }, (_, i) => i));
+  });
+
+  it("コピーに失敗したら知らせる", async () => {
+    const container = await open([["1", "a"]]);
+    vi.mocked(writeText).mockRejectedValue("denied");
+    await copyAs(cellAt(container, "a"), "1 行を JSON でコピー");
+    expect(useToastStore.getState().toasts).toMatchObject([
+      { type: "error", message: "行のコピーに失敗しました: denied" },
+    ]);
   });
 });

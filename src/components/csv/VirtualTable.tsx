@@ -22,6 +22,8 @@ interface VirtualTableProps {
   onSort: (colIndex: number) => void;
   onColumnResize: (colIndex: number, width: number) => void;
   onCellClick: (row: number, col: number, shift: boolean) => void;
+  /** 行 (行番号の欄を含む) の右クリック */
+  onRowContextMenu?: (row: number, e: React.MouseEvent) => void;
   onPinToggle?: (colIndex: number) => void;
   onScrollEnd?: () => void;
   filters?: FilterCondition[];
@@ -65,6 +67,7 @@ export function VirtualTable({
   onSort,
   onColumnResize,
   onCellClick,
+  onRowContextMenu,
   onPinToggle,
   onScrollEnd,
   filters,
@@ -392,6 +395,13 @@ export function VirtualTable({
                 transform: `translateY(${virtualRow.start}px)`,
                 borderBottom: "1px solid var(--border-color)",
               }}
+              onContextMenu={
+                onRowContextMenu &&
+                ((e) => {
+                  e.preventDefault();
+                  onRowContextMenu(virtualRow.index, e);
+                })
+              }
             >
               {/* Row number */}
               <div
