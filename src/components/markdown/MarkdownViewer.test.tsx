@@ -227,6 +227,27 @@ describe("MarkdownViewer の再マウント (タブ切替・再読み込み)", (
     expect(vi.mocked(cmds.saveMarkdown)).toHaveBeenCalledWith("/note.md", "v2 changed elsewhere!", "UTF-8");
   });
 
+  it("自動の読み直しでは、今の内容を出したまま入れ替え、始めた編集は消さない", async () => {
+    const cmds = await import("../../lib/markdownCommands");
+    vi.mocked(cmds.readMarkdown).mockResolvedValue(md("v1"));
+    const view = render(<MarkdownViewer tabId="t1" filePath="/note.md" />);
+    fireEvent.click(await screen.findByText("ソース"));
+    const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
+    const first = box();
+
+    vi.mocked(cmds.readMarkdown).mockResolvedValue(md("v2"));
+    view.rerender(<MarkdownViewer tabId="t1" filePath="/note.md" reloadCount={1} />);
+    expect(box()).toBe(first);
+    await waitFor(() => expect(box().value).toBe("v2"));
+    expect(box()).toBe(first);
+
+    vi.mocked(cmds.readMarkdown).mockResolvedValue(md("v3"));
+    view.rerender(<MarkdownViewer tabId="t1" filePath="/note.md" reloadCount={2} />);
+    fireEvent.change(box(), { target: { value: "v2 + my edit" } });
+    await act(async () => {});
+    expect(box().value).toBe("v2 + my edit");
+  });
+
   it("未保存の編集はタブを切り替えて戻っても残る", async () => {
     const cmds = await import("../../lib/markdownCommands");
     vi.mocked(cmds.readMarkdown).mockResolvedValue(md("base"));

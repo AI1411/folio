@@ -86,6 +86,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
   const innerRef = useRef<HTMLDivElement>(null);
   const [postProcessKey, setPostProcessKey] = useState(0);
   const searchMarksRef = useRef<HTMLElement[]>([]);
+  const searchedRef = useRef<{ key: string; html: string } | null>(null);
   // React 19 は dangerouslySetInnerHTML に渡すオブジェクトが変わるたびに innerHTML を入れ直す。
   // 後処理 (色付け・数式・画像のパス) は最後に再描画を起こすので、html が同じ間は同じ
   // オブジェクトを渡さないと、書き換えた本文が元の HTML に戻ってしまう
@@ -279,6 +280,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     searchMarksRef.current = [];
 
     if (!searchIsOpen || !searchQuery) {
+      searchedRef.current = null;
       useSearchStore.getState().setMatchCount(0);
       return;
     }
@@ -287,7 +289,13 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     const marks = highlightTextNodes(el, searchQuery, options);
     searchMarksRef.current = marks;
 
-    let index = 0;
+    // ファイルの読み直しや編集で中身が変わっただけなら、指している一致も読んでいる場所も変えない
+    const key = JSON.stringify([searchQuery, options, jumpSeq]);
+    const sameSearch = searchedRef.current?.key === key;
+    if (!sameSearch) searchedRef.current = { key, html };
+    let index = sameSearch
+      ? Math.max(0, Math.min(useSearchStore.getState().currentMatchIndex, marks.length - 1))
+      : 0;
     const place = jumpPlace(filePath, "line");
     if (place) {
       const found = findMarkForLine(marks, el, source, place.line, searchQuery, options);
@@ -298,10 +306,11 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
       }
     }
     useSearchStore.getState().setMatchCount(marks.length, index);
-    showCurrentMark();
+    if (searchedRef.current?.html === html) showCurrentMark();
+    else if (marks.length > 0) applyMarkStyles(marks, index);
   }, [
     postProcessKey, isActive, searchIsOpen, searchQuery, searchUseRegex, searchCaseSensitive,
-    jumpSeq, filePath, source, showCurrentMark,
+    jumpSeq, filePath, source, html, showCurrentMark,
   ]);
 
   useEffect(() => {

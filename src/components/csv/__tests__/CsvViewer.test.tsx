@@ -186,6 +186,28 @@ describe("CsvViewer の同じ名前の列のフィルタ", () => {
   });
 });
 
+describe("CsvViewer の自動の読み直し", () => {
+  it("表を出したまま行を入れ替え、選択を保つ。無くなった行の選択は外す", async () => {
+    useTable(["n"], [["1"], ["2"], ["3"]]);
+    const view = render(<CsvViewer tabId="a1" filePath="/data.csv" />);
+    await act(async () => {});
+    const table = view.container.querySelector(".overflow-auto.relative");
+    act(() => useCsvStore.getState().setSelection("a1", { row: 1, col: 0 }, { row: 2, col: 0 }));
+
+    useTable(["n"], [["1"], ["20"], ["3"], ["4"]]);
+    view.rerender(<CsvViewer tabId="a1" filePath="/data.csv" reloadCount={1} />);
+    expect(view.container.querySelector(".overflow-auto.relative")).toBe(table);
+    await waitFor(() => expect(useCsvStore.getState().tabs.a1.data?.rows).toHaveLength(4));
+    expect(screen.getByText("合計: 23")).toBeInTheDocument();
+
+    useTable(["n"], [["1"]]);
+    view.rerender(<CsvViewer tabId="a1" filePath="/data.csv" reloadCount={2} />);
+    await waitFor(() => expect(useCsvStore.getState().tabs.a1.data?.rows).toHaveLength(1));
+    await act(async () => {});
+    expect(useCsvStore.getState().tabs.a1.selectedAnchor).toBeNull();
+  });
+});
+
 describe("CsvViewer の再読み込み", () => {
   /** n 列と、行ごとに a / b が交互に入る kind 列 */
   const numbersWithKind = () => Array.from({ length: 6 }, (_, i) => [String(6 - i), i % 2 === 0 ? "a" : "b"]);

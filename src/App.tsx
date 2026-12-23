@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -20,6 +20,7 @@ import { supportsLine } from "./lib/quickOpen";
 import { useFolderStore } from "./stores/folderStore";
 import { confirmCloseDirtyTabs, confirmUnsaved } from "./lib/confirmUnsaved";
 import { reloadTabFromDisk } from "./lib/tabActions";
+import { createAutoReload } from "./lib/autoReload";
 import { enqueueReload, nextReload, type PendingReload } from "./lib/reloadQueue";
 import {
   useTabStore,
@@ -158,12 +159,24 @@ function App() {
   const zoomLevel = useSettingsStore((state) => state.zoomLevel);
   const fontFamily = useSettingsStore((state) => state.fontFamily);
 
-  const handleFileChanged = useCallback(
-    (tabId: string, filePath: string) => {
-      setReloadQueue((q) => enqueueReload(q, { tabId, filePath }));
-    },
-    []
-  );
+  const autoReloadRef = useRef<ReturnType<typeof createAutoReload> | null>(null);
+  useEffect(() => {
+    const findTab = (tabId: string) => useTabStore.getState().tabs.find((t) => t.id === tabId);
+    const autoReload = createAutoReload({
+      // 表や PDF は読み直しに時間がかかるので、間隔を長めに空ける
+      intervalOf: (tabId) => (["text", "markdown"].includes(findTab(tabId)?.format ?? "") ? 1000 : 2000),
+      onReload: (tabId) => {
+        const tab = findTab(tabId);
+        if (!tab) return;
+        // 未保存の編集があるときだけ、捨ててよいかを尋ねる
+        if (tab.isDirty) setReloadQueue((q) => enqueueReload(q, { tabId, filePath: tab.filePath }));
+        else reloadTabFromDisk(tabId);
+      },
+    });
+    autoReloadRef.current = autoReload;
+    return () => autoReload.dispose();
+  }, []);
+  const handleFileChanged = useCallback((tabId: string) => autoReloadRef.current?.notify(tabId), []);
 
   useFileWatcher(handleFileChanged);
 

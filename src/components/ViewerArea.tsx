@@ -14,15 +14,17 @@ function renderViewer(tab: Tab, isActive: boolean) {
     filePath: tab.filePath,
     isActive,
   };
+  // 追記され続けるファイルでも読んでいる場所や選択を保てるよう、CSV・Markdown・テキストは
+  // 作り直さずに中身だけを読み直す。ほかの形式は、再読み込みのたびに作り直す
 
   if (tab.format === "csv" || tab.format === "tsv") {
-    return <CsvViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
+    return <CsvViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   if (tab.format === "pdf") {
     return <PdfViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
   }
   if (tab.format === "markdown") {
-    return <MarkdownViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
+    return <MarkdownViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   if (tab.format === "xlsx") {
     return <XlsxViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
@@ -31,7 +33,7 @@ function renderViewer(tab: Tab, isActive: boolean) {
     return <ImageViewer key={`${tab.id}-${tab.reloadCount}`} tabId={tab.id} filePath={tab.filePath} />;
   }
   if (tab.format === "text") {
-    return <TextViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
+    return <TextViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   return (
     <div

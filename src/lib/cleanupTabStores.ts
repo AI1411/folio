@@ -4,6 +4,7 @@ import { useMarkdownStore } from "../stores/markdownStore";
 import { usePdfStore } from "../stores/pdfStore";
 import { useTreeStore } from "../stores/treeStore";
 import { useXlsxStore } from "../stores/xlsxStore";
+import { forgetScroll } from "./scrollMemory";
 
 /** Free per-format viewer store state when a tab is closed. */
 export function cleanupTabStores(tabId: string): void {
@@ -13,4 +14,5 @@ export function cleanupTabStores(tabId: string): void {
   useMarkdownStore.getState().removeTab(tabId);
   useImageStore.getState().removeTab(tabId);
   useTreeStore.getState().removeTab(tabId);
+  forgetScroll(tabId);
 }
