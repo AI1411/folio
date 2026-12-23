@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTabStore } from "../stores/tabStore";
 import { CsvViewer } from "./csv/CsvViewer";
 import { PdfViewer } from "./pdf/PdfViewer";
@@ -51,6 +52,9 @@ function renderViewer(tab: Tab, isActive: boolean) {
 export function ViewerArea() {
   const activeTabId = useTabStore((s) => s.activeTabId);
   const tabs = useTabStore((s) => s.tabs);
+  // 前回のタブをまとめて開き直しても起動が重くならないよう、一度も表示していないタブは読み込まない
+  const [shownIds, setShownIds] = useState<ReadonlySet<string>>(new Set());
+  if (activeTabId && !shownIds.has(activeTabId)) setShownIds(new Set([...shownIds, activeTabId]));
 
   if (tabs.length === 0) return null;
 
@@ -71,7 +75,7 @@ export function ViewerArea() {
               }}
               aria-hidden={!isActive}
             >
-              {renderViewer(tab, isActive)}
+              {shownIds.has(tab.id) && renderViewer(tab, isActive)}
             </div>
           );
         })}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useCallback, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useCallback, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { dirname, join } from "@tauri-apps/api/path";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -80,9 +80,11 @@ interface RenderedViewProps {
   isActive?: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
   onScroll?: () => void;
+  /** 最初に表示するスクロール位置を返す */
+  readInitialScroll?: () => number;
 }
 
-export function RenderedView({ html, filePath, source = "", isActive = true, containerRef, onScroll }: RenderedViewProps) {
+export function RenderedView({ html, filePath, source = "", isActive = true, containerRef, onScroll, readInitialScroll }: RenderedViewProps) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [postProcessKey, setPostProcessKey] = useState(0);
   const searchMarksRef = useRef<HTMLElement[]>([]);
@@ -208,6 +210,18 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     void html;
     postProcess();
   }, [html, postProcess]);
+
+  // 図や画像が入るまでは本文が短く、目的の位置まで動かせないことがある。後処理が済んだ時点で合わせ直す
+  const [initialScroll] = useState(() => readInitialScroll?.() ?? 0);
+  const reachedScrollRef = useRef(0);
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container || initialScroll === 0 || postProcessKey > 1 || jumpPlace(filePath, "line")) return;
+    // 待つ間に利用者が動かしていたら、引き戻さない
+    if (container.scrollTop !== reachedScrollRef.current) return;
+    container.scrollTop = initialScroll;
+    reachedScrollRef.current = container.scrollTop;
+  }, [initialScroll, postProcessKey, containerRef, filePath]);
 
   const handleClick = useCallback(
     async (e: React.MouseEvent<HTMLDivElement>) => {

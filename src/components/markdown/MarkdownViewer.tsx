@@ -6,6 +6,7 @@ import { errorMessage } from "../../lib/errorUtils";
 import { readMarkdown, saveMarkdown, renderMarkdownString } from "../../lib/markdownCommands";
 import { useSearchStore } from "../../stores/searchStore";
 import { jumpPlace } from "../../lib/searchJump";
+import { keepScroll, keptScroll } from "../../lib/scrollMemory";
 import { buildRegex } from "../../lib/searchHighlight";
 import { useShortcuts } from "../../hooks/useShortcuts";
 import { useSourceSearch } from "../../hooks/useSourceSearch";
@@ -130,7 +131,9 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
   }, [isActive, sourceShown, jumpSeq, filePath]);
 
   function handleScroll() {
-    if (!tab?.data?.toc || !containerRef.current) return;
+    if (!containerRef.current) return;
+    keepScroll(tabId, { top: containerRef.current.scrollTop, left: 0 });
+    if (!tab?.data?.toc) return;
     const container = containerRef.current;
     const containerRect = container.getBoundingClientRect();
 
@@ -299,6 +302,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
               isActive={isActive}
               containerRef={containerRef}
               onScroll={() => handleScroll()}
+              readInitialScroll={() => keptScroll(tabId)?.top ?? 0}
             />
           </>
         )}

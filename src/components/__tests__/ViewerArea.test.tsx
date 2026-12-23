@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { ViewerArea } from "../ViewerArea";
 import { useTabStore } from "../../stores/tabStore";
 import { useCsvStore } from "../../stores/csvStore";
@@ -60,6 +60,19 @@ describe("ViewerArea", () => {
     expect(after[1]).toHaveAttribute("aria-hidden", "false");
     // Still two mounted wrappers (not unmounted)
     expect(after).toHaveLength(2);
+  });
+
+  it("一度も表示していないタブは、表示するまで読み込まない", () => {
+    const tab = { title: "a", format: "csv" as const, isDirty: false, reloadCount: 0 };
+    useTabStore.setState({
+      tabs: [{ ...tab, id: "1", filePath: "/1.csv" }, { ...tab, id: "2", filePath: "/2.csv" }],
+      activeTabId: "1",
+    });
+    render(<ViewerArea />);
+    expect(Object.keys(useCsvStore.getState().tabs)).toEqual(["1"]);
+    act(() => useTabStore.getState().setActiveTab("2"));
+    act(() => useTabStore.getState().setActiveTab("1"));
+    expect(Object.keys(useCsvStore.getState().tabs)).toEqual(["1", "2"]);
   });
 
   it("clears viewer stores when a tab is closed via tabStore.removeTab", () => {

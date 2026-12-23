@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirmCloseDirtyTabs } from "../lib/confirmUnsaved";
+import { flushSession } from "../lib/session";
 import { useTabStore } from "../stores";
 
 interface Props {
@@ -20,6 +21,10 @@ export function TitleBar({ onRecentClick, onSqlClick, children }: Props) {
     appWindow
       .onCloseRequested(async (event) => {
         if (allowCloseRef.current) return;
+        // 確認で待つ間に閉じられないよう、止めるのは await より先に済ませる
+        const dirty = useTabStore.getState().tabs.some((t) => t.isDirty);
+        if (dirty) event.preventDefault();
+        await flushSession();
 
         const dirtyTitles = useTabStore
           .getState()
@@ -28,7 +33,6 @@ export function TitleBar({ onRecentClick, onSqlClick, children }: Props) {
 
         if (dirtyTitles.length === 0) return;
 
-        event.preventDefault();
         const ok = await confirmCloseDirtyTabs(dirtyTitles);
         if (ok) {
           allowCloseRef.current = true;

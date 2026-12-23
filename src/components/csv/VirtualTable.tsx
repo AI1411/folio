@@ -52,7 +52,7 @@ interface VirtualTableProps {
   scrollToRowRef?: React.MutableRefObject<((index: number, col?: number) => void) | null>;
   /** 最初に表示するスクロール位置。再読み込みで表を作り直したときに、前の位置から表示し直す */
   initialScroll?: ScrollPosition | null;
-  /** 表が画面から外れるときに、最後のスクロール位置を渡す */
+  /** スクロールが止まったときと、表が画面から外れるときに、スクロール位置を渡す */
   onScrollKeep?: (position: ScrollPosition) => void;
 }
 
@@ -161,12 +161,17 @@ export function VirtualTable({
     const el = parentRef.current;
     if (!el || !onScrollKeep) return;
     let position: ScrollPosition = { top: el.scrollTop, left: el.scrollLeft };
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const remember = () => {
       position = { top: el.scrollTop, left: el.scrollLeft };
+      // 次回の起動で同じ位置から開けるよう、動きが止まったところでも渡す
+      clearTimeout(timer);
+      timer = setTimeout(() => onScrollKeep(position), 300);
     };
     el.addEventListener("scroll", remember, { passive: true });
     return () => {
       el.removeEventListener("scroll", remember);
+      clearTimeout(timer);
       onScrollKeep(position);
     };
   }, [onScrollKeep]);

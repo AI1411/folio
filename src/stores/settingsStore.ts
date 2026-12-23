@@ -25,6 +25,10 @@ interface SettingsState {
   csvSettings: CsvSettings;
   pdfSettings: PdfSettings;
   markdownSettings: MarkdownSettings;
+  /** 起動時に、前回開いていたファイルを開き直す */
+  restoreSession: boolean;
+  /** 利用者がドラッグで決めたサイドバーの幅 (px)。null なら表示中の内容に合わせた既定の幅 */
+  sidebarWidth: number | null;
   setTheme: (theme: Theme) => void;
   setZoomLevel: (level: number) => void;
   increaseZoom: () => void;
@@ -34,6 +38,8 @@ interface SettingsState {
   setCsvSettings: (s: Partial<CsvSettings>) => void;
   setPdfSettings: (s: Partial<PdfSettings>) => void;
   setMarkdownSettings: (s: Partial<MarkdownSettings>) => void;
+  setRestoreSession: (restoreSession: boolean) => void;
+  setSidebarWidth: (width: number | null) => void;
   loadFromDisk: () => Promise<void>;
   saveToDisk: () => Promise<void>;
 }
@@ -53,7 +59,12 @@ interface PersistedSettings {
   csvSettings: CsvSettings;
   pdfSettings: PdfSettings;
   markdownSettings: MarkdownSettings;
+  restoreSession: boolean;
+  sidebarWidth: number | null;
 }
+
+export const SIDEBAR_MIN = 180;
+export const SIDEBAR_MAX = 600;
 
 const DEFAULT_SETTINGS: PersistedSettings = {
   theme: "system",
@@ -62,7 +73,11 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   csvSettings: { defaultDelimiter: "auto" },
   pdfSettings: { defaultViewMode: "continuous" },
   markdownSettings: { defaultView: "preview" },
+  restoreSession: true,
+  sidebarWidth: null,
 };
+
+const clampSidebar = (width: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width)));
 
 function oneOf<T>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
@@ -105,6 +120,9 @@ export function parseSettings(value: unknown): PersistedSettings {
         DEFAULT_SETTINGS.markdownSettings.defaultView
       ),
     },
+    restoreSession: typeof s.restoreSession === "boolean" ? s.restoreSession : DEFAULT_SETTINGS.restoreSession,
+    sidebarWidth:
+      typeof s.sidebarWidth === "number" && Number.isFinite(s.sidebarWidth) ? clampSidebar(s.sidebarWidth) : null,
   };
 }
 
@@ -158,6 +176,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
   },
 
+  setRestoreSession: (restoreSession) => {
+    set({ restoreSession });
+    get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
+  },
+
+  setSidebarWidth: (width) => {
+    set({ sidebarWidth: width === null ? null : clampSidebar(width) });
+    get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
+  },
+
   loadFromDisk: async () => {
     try {
       const raw = await invoke<string | null>("load_app_data", { key: STORAGE_KEY });
@@ -174,10 +202,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   saveToDisk: async () => {
-    const { theme, zoomLevel, fontFamily, csvSettings, pdfSettings, markdownSettings } = get();
+    const s = get();
+    const persisted: PersistedSettings = {
+      theme: s.theme,
+      zoomLevel: s.zoomLevel,
+      fontFamily: s.fontFamily,
+      csvSettings: s.csvSettings,
+      pdfSettings: s.pdfSettings,
+      markdownSettings: s.markdownSettings,
+      restoreSession: s.restoreSession,
+      sidebarWidth: s.sidebarWidth,
+    };
     await invoke("save_app_data", {
       key: STORAGE_KEY,
-      value: JSON.stringify({ theme, zoomLevel, fontFamily, csvSettings, pdfSettings, markdownSettings }),
+      value: JSON.stringify(persisted),
     });
   },
 }));
