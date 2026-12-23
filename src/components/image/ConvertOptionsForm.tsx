@@ -217,7 +217,7 @@ export function ConvertOptionsForm({ formats, value, onChange, sourceHasGps, sou
               ))}
             </select>
             {sourceHasGps && value.metadata === "keep" && (
-              <p className="text-xs" style={{ color: "#f59e0b" }}>
+              <p className="text-xs" style={{ color: "var(--warn)" }}>
                 この画像には位置情報が含まれています。共有する場合は削除を検討してください。
               </p>
             )}

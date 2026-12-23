@@ -49,7 +49,7 @@ export function FileChangedDialog({ filePath, hasUnsavedChanges = false, onReloa
           </span>{" "}
           が外部で変更されました。再読み込みしますか？
           {hasUnsavedChanges && (
-            <span className="block mt-2" style={{ color: "#f85149" }}>
+            <span className="block mt-2" style={{ color: "var(--danger)" }}>
               再読み込みすると、このタブの未保存の変更は破棄されます。
             </span>
           )}

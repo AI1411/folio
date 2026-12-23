@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { hasCommandKey } from "../lib/keyboard";
+import { claimShortcut, MENU_SHORTCUT_EVENT } from "../lib/menuShortcuts";
 
 /**
  * キーコンボの文字列形式: "cmd+key" | "cmd+shift+key" | "cmd+alt+key"
@@ -9,7 +10,10 @@ import { hasCommandKey } from "../lib/keyboard";
  * "+" のキー自体は "cmd++" と書く。
  */
 export type ShortcutKey = string;
-export type ShortcutMap = Record<ShortcutKey, (e: KeyboardEvent) => void>;
+export type ShortcutMap = Record<ShortcutKey, (e?: KeyboardEvent) => void>;
+
+/** メニューの項目とは別の打ち方。どちらの経路で届いても同じ操作とみなす */
+const MENU_COMBO: Record<string, ShortcutKey> = { "cmd+=": "cmd++" };
 
 interface ParsedCombo {
   cmd: boolean;
@@ -57,13 +61,22 @@ export function useShortcuts(shortcuts: ShortcutMap, enabled = true): void {
       for (const [combo, handler] of Object.entries(shortcutsRef.current)) {
         if (matchesEvent(parseCombo(combo), e)) {
           e.preventDefault();
-          handler(e);
+          if (claimShortcut(MENU_COMBO[combo] ?? combo, "key")) handler(e);
           return;
         }
       }
     }
+    function handleMenu(e: Event) {
+      const combo = (e as CustomEvent<string>).detail;
+      const handler = shortcutsRef.current[combo];
+      if (handler && claimShortcut(combo, "menu")) handler();
+    }
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener(MENU_SHORTCUT_EVENT, handleMenu);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener(MENU_SHORTCUT_EVENT, handleMenu);
+    };
   }, [enabled]);
 }

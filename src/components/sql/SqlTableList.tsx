@@ -15,7 +15,7 @@ function Columns({ detail, onInsert }: { detail: SqlTableDetail; onInsert: (text
     return <div className="pl-7 py-0.5 text-xs" style={muted}>読み込み中…</div>;
   }
   if (detail.status === "error") {
-    return <div role="alert" className="pl-7 pr-2 py-0.5 text-xs break-words" style={{ color: "#f87171" }}>{detail.message}</div>;
+    return <div role="alert" className="pl-7 pr-2 py-0.5 text-xs break-words" style={{ color: "var(--danger)" }}>{detail.message}</div>;
   }
   return (
     <>
@@ -79,7 +79,7 @@ export function SqlTableList({ onInsert }: { onInsert: (text: string) => void })
         );
       })}
       {fileErrors.map(({ path, message }) => (
-        <div key={path} className="px-3 py-1 text-xs break-words" style={{ color: "#f87171" }} title={path}>
+        <div key={path} className="px-3 py-1 text-xs break-words" style={{ color: "var(--danger)" }} title={path}>
           {path.split("/").pop()}: {message}
         </div>
       ))}

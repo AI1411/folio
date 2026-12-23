@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { useShortcuts } from "../hooks/useShortcuts";
+import { useShortcuts, type ShortcutMap } from "../hooks/useShortcuts";
 
 describe("useShortcuts", () => {
   let addEventListenerSpy: ReturnType<typeof vi.spyOn>;
@@ -126,7 +126,7 @@ describe("useShortcuts のハンドラ更新", () => {
     const second = vi.fn();
     const added = vi.fn();
     const { rerender } = renderHook(({ map }) => useShortcuts(map), {
-      initialProps: { map: { "cmd+o": first } as Record<string, (e: KeyboardEvent) => void> },
+      initialProps: { map: { "cmd+o": first } as ShortcutMap },
     });
     rerender({ map: { "cmd+o": second, "cmd+k": added } });
 

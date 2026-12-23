@@ -168,7 +168,7 @@ export function ImageViewer({ tabId, filePath }: Props) {
   }
   if (load.status === "error") {
     return (
-      <div className="flex-1 flex items-center justify-center text-sm px-6 text-center" style={{ color: "#ef4444" }}>
+      <div className="flex-1 flex items-center justify-center text-sm px-6 text-center" style={{ color: "var(--danger)" }}>
         エラー: {load.message}
       </div>
     );
@@ -266,7 +266,7 @@ export function ImageViewer({ tabId, filePath }: Props) {
       >
         <h2 className="text-sm font-semibold">変換・圧縮</h2>
         {info.frame_count > 1 && (
-          <p className="text-xs" style={{ color: "#f59e0b" }}>
+          <p className="text-xs" style={{ color: "var(--warn)" }}>
             この画像は {info.frame_count} フレームあります。変換されるのは 1 枚目だけです。
           </p>
         )}
@@ -284,7 +284,7 @@ export function ImageViewer({ tabId, filePath }: Props) {
           role="status"
         >
           {estimate.status === "error" ? (
-            <span style={{ color: "#ef4444" }}>{estimate.message}</span>
+            <span style={{ color: "var(--danger)" }}>{estimate.message}</span>
           ) : latest ? (
             <>
               <div className="font-medium" style={{ opacity: estimate.status === "running" ? 0.5 : 1 }}>
@@ -295,7 +295,7 @@ export function ImageViewer({ tabId, filePath }: Props) {
                 {latest.quality !== null && ` · 品質 ${latest.quality}`}
               </div>
               {estimate.status === "done" && options.target_bytes !== null && latest.size > options.target_bytes && (
-                <div className="text-xs" style={{ color: "#f59e0b" }}>
+                <div className="text-xs" style={{ color: "var(--warn)" }}>
                   目標サイズには収まりませんでした。
                 </div>
               )}

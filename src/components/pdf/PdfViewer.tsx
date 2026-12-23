@@ -548,7 +548,7 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
     return (
       <div
         className="flex-1 flex items-center justify-center text-sm"
-        style={{ color: "#f87171", backgroundColor: "var(--viewer-bg)" }}
+        style={{ color: "var(--danger)", backgroundColor: "var(--viewer-bg)" }}
       >
         エラー: {tabState.error}
       </div>
@@ -577,7 +577,7 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
     <div className="flex flex-col h-full overflow-hidden">
       {/* ツールバー */}
       <div
-        className="flex items-center gap-2 px-3 py-1.5 flex-shrink-0 text-sm select-none"
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 flex-shrink-0 text-sm select-none whitespace-nowrap"
         style={{
           backgroundColor: "var(--tabbar-bg)",
           borderBottom: "1px solid var(--border-color)",
@@ -587,8 +587,8 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
         {/* サイドバー切り替え */}
         <button
           onClick={() => usePdfStore.getState().toggleSidebar(tabId)}
-          className="px-2 py-0.5 rounded hover:bg-white/10"
-          title="サイドバー切り替え"
+          className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)]"
+          title="ページ一覧を表示／隠す"
         >
           ☰
         </button>
@@ -602,10 +602,10 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
                 sidebarMode === "thumbnail" ? "outline" : "thumbnail"
               )
             }
-            className="px-2 py-0.5 rounded hover:bg-white/10 text-xs"
+            className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)] text-xs"
             title={sidebarMode === "thumbnail" ? "目次を表示" : "サムネイルを表示"}
           >
-            {sidebarMode === "thumbnail" ? "目次" : "頁"}
+            {sidebarMode === "thumbnail" ? "目次" : "サムネイル"}
           </button>
         )}
 
@@ -617,7 +617,8 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
             if (currentPage > 1) usePdfStore.getState().setCurrentPage(tabId, currentPage - 1);
           }}
           disabled={currentPage <= 1}
-          className="px-1.5 py-0.5 rounded hover:bg-white/10 disabled:opacity-40"
+          title="前のページ"
+          className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40"
         >
           ‹
         </button>
@@ -652,7 +653,8 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
             if (currentPage < pageCount) usePdfStore.getState().setCurrentPage(tabId, currentPage + 1);
           }}
           disabled={currentPage >= pageCount}
-          className="px-1.5 py-0.5 rounded hover:bg-white/10 disabled:opacity-40"
+          title="次のページ"
+          className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40"
         >
           ›
         </button>
@@ -663,7 +665,7 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
         <button
           onClick={handleZoomOut}
           disabled={zoom <= MIN_ZOOM}
-          className="px-1.5 py-0.5 rounded hover:bg-white/10 disabled:opacity-40"
+          className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40"
           title="縮小"
         >
           −
@@ -674,24 +676,24 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
         <button
           onClick={handleZoomIn}
           disabled={zoom >= MAX_ZOOM}
-          className="px-1.5 py-0.5 rounded hover:bg-white/10 disabled:opacity-40"
+          className="px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] disabled:opacity-40"
           title="拡大"
         >
           ＋
         </button>
         <button
           onClick={handleFitWidth}
-          className="px-2 py-0.5 rounded hover:bg-white/10 text-xs"
+          className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)] text-xs"
           title="幅に合わせる"
         >
-          幅
+          幅に合わせる
         </button>
         <button
           onClick={handleFitPage}
-          className="px-2 py-0.5 rounded hover:bg-white/10 text-xs"
+          className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)] text-xs"
           title="ページ全体を表示"
         >
-          頁
+          全体
         </button>
 
         <div style={{ width: 1, height: 16, backgroundColor: "var(--border-color)" }} />
@@ -699,7 +701,7 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
         {/* 回転 */}
         <button
           onClick={handleRotate}
-          className="px-2 py-0.5 rounded hover:bg-white/10 text-xs"
+          className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)] text-xs"
           title="右に90°回転"
         >
           ↻
@@ -713,10 +715,10 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
               displayMode === "single" ? "continuous" : "single"
             )
           }
-          className="px-2 py-0.5 rounded hover:bg-white/10 text-xs"
+          className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)] text-xs"
           title={displayMode === "single" ? "連続スクロールモード" : "単ページモード"}
         >
-          {displayMode === "single" ? "連続" : "単頁"}
+          {displayMode === "single" ? "連続表示" : "1 ページずつ"}
         </button>
 
         <div style={{ width: 1, height: 16, backgroundColor: "var(--border-color)" }} />
@@ -735,9 +737,10 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
               annotationMode === "highlight" ? "rgba(234,179,8,0.3)" : "transparent",
             color: "var(--text-primary)",
           }}
+          aria-pressed={annotationMode === "highlight"}
           title="テキストハイライト（テキストを選択して色を選ぶ）"
         >
-          HL
+          ハイライト
         </button>
 
         {/* アノテーション: メモモード */}
@@ -754,9 +757,10 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
               annotationMode === "note" ? "rgba(234,179,8,0.3)" : "transparent",
             color: "var(--text-primary)",
           }}
+          aria-pressed={annotationMode === "note"}
           title="メモ注釈（ページ上の任意の位置にクリック）"
         >
-          📌
+          メモ
         </button>
 
         {/* 選択中アノテーション削除 */}
@@ -774,11 +778,11 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
                 }
               }
             }}
-            className="px-2 py-0.5 rounded text-xs hover:bg-red-500/20"
-            style={{ color: "#f87171" }}
+            className="px-2 py-0.5 rounded text-xs hover:bg-[var(--bg-hover)]"
+            style={{ color: "var(--danger)" }}
             title="選択中の注釈を削除"
           >
-            🗑
+            注釈を削除
           </button>
         )}
 
@@ -786,17 +790,17 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
 
         <button
           onClick={handleExportAnnotations}
-          className="px-2 py-0.5 rounded hover:bg-white/10 text-xs"
-          title="注釈を JSON でエクスポート"
+          className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)] text-xs"
+          title="注釈を JSON ファイルに書き出す"
         >
-          書出
+          注釈を書き出す
         </button>
         <button
           onClick={handleImportAnnotations}
-          className="px-2 py-0.5 rounded hover:bg-white/10 text-xs"
-          title="注釈を JSON からインポート"
+          className="px-2 py-0.5 rounded hover:bg-[var(--bg-hover)] text-xs"
+          title="JSON ファイルの注釈を読み込む"
         >
-          読込
+          注釈を読み込む
         </button>
       </div>
 
@@ -820,11 +824,12 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
         )}
         <div
           ref={containerRef}
-          className="flex-1 overflow-auto flex justify-center"
+          className="flex-1 min-w-0 overflow-auto flex"
           style={{ backgroundColor: "var(--viewer-bg, #525659)", padding: 24 }}
         >
           {displayMode === "single" ? (
-            <div data-pdf-page={currentPage - 1}>
+            // 中央寄せは余白で行う。justify-center だと、はみ出したページの左端までスクロールできない
+            <div data-pdf-page={currentPage - 1} className="mx-auto">
               <PdfCanvas
                 pdfDocument={pdfDocument}
                 pageIndex={currentPage - 1}
@@ -840,7 +845,7 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
               />
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-6">
+            <div className="flex flex-col items-center gap-6 mx-auto w-max h-max">
               {Array.from({ length: pageCount }, (_, i) => (
                 <div key={i} data-pdf-page={i}>
                   <LazyPdfCanvas

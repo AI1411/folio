@@ -388,7 +388,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
       >
         <div
           className="flex-1 flex items-center justify-center text-sm"
-          style={{ color: "#ef4444" }}
+          style={{ color: "var(--danger)" }}
         >
           エラー: {tab.error}
         </div>

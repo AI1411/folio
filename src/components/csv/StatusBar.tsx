@@ -101,7 +101,7 @@ export function StatusBar({
       {encoding && <span>{encoding}</span>}
       {delimLabel && <span>区切り: {delimLabel}</span>}
       {loadedRows < totalRows && filteredCount === null && (
-        <span style={{ color: "#fbbf24" }}>
+        <span style={{ color: "var(--warn)" }}>
           ({loadedRows.toLocaleString()} 行読み込み済み)
         </span>
       )}

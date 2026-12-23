@@ -18,7 +18,7 @@ function OutlineNode({ item, currentPage, onPageSelect }: OutlineNodeProps) {
           if (targetPage !== null) onPageSelect(targetPage);
         }}
         title={targetPage !== null ? `ページ ${targetPage}` : item.title}
-        className="w-full text-left rounded px-2 py-0.5 text-xs hover:bg-white/10 truncate"
+        className="w-full text-left rounded px-2 py-0.5 text-xs hover:bg-[var(--bg-hover)] truncate"
         style={{
           paddingLeft: `${8 + item.level * 12}px`,
           color: isActive ? "var(--text-primary)" : "var(--text-secondary)",

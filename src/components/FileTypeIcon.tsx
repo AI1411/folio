@@ -34,7 +34,8 @@ export function FileTypeIcon({ filePath }: { filePath: string }) {
         height: 16,
         fontSize: 8,
         letterSpacing: "0.02em",
-        color,
+        // 明るいテーマでは、薄い背景の上でも読めるように文字を濃くする
+        color: `color-mix(in srgb, ${color} var(--badge-ink), black)`,
         backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)`,
       }}
     >

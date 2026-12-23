@@ -138,7 +138,7 @@ export function FolderSearchPanel({ root, focusSeq, onOpenHit }: Props) {
       {status !== "idle" && (
         <div className="flex items-center gap-2 px-3 pb-1.5 text-xs shrink-0" style={muted}>
           {error ? (
-            <span role="alert" style={{ color: "#f87171" }}>{error}</span>
+            <span role="alert" style={{ color: "var(--danger)" }}>{error}</span>
           ) : (
             <span role="status" className="flex-1">
               {[

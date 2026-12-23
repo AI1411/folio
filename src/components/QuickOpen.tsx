@@ -198,7 +198,7 @@ export function QuickOpen({ onOpen, onClose }: Props) {
           style={{ color: "var(--text-primary)", borderBottom: "1px solid var(--border)" }}
         />
         {error && (
-          <div role="alert" className="px-4 py-2 text-xs shrink-0" style={{ color: "#f87171" }}>
+          <div role="alert" className="px-4 py-2 text-xs shrink-0" style={{ color: "var(--danger)" }}>
             フォルダの中を読めませんでした: {error}
           </div>
         )}

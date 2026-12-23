@@ -74,7 +74,7 @@ export function SearchBar() {
         style={{
           borderColor: options.useRegex ? "var(--accent)" : "var(--border-color)",
           color: options.useRegex ? "var(--accent)" : "var(--text-secondary)",
-          backgroundColor: options.useRegex ? "rgba(59,130,246,0.12)" : "transparent",
+          backgroundColor: options.useRegex ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent",
         }}
       >
         .*
@@ -89,7 +89,7 @@ export function SearchBar() {
           borderColor: options.caseSensitive ? "var(--accent)" : "var(--border-color)",
           color: options.caseSensitive ? "var(--accent)" : "var(--text-secondary)",
           backgroundColor: options.caseSensitive
-            ? "rgba(59,130,246,0.12)"
+            ? "color-mix(in srgb, var(--accent) 12%, transparent)"
             : "transparent",
         }}
       >

@@ -233,7 +233,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
     return (
       <div
         className="flex-1 flex items-center justify-center text-sm"
-        style={{ color: "#f85149", backgroundColor: "var(--viewer-bg)" }}
+        style={{ color: "var(--danger)", backgroundColor: "var(--viewer-bg)" }}
       >
         エラー: {tab.error}
       </div>

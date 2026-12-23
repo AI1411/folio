@@ -36,6 +36,7 @@ import type { RecentFile } from "./stores";
 import type { OpenRequest } from "./types";
 import { Toast } from "./components/Toast";
 import { errorMessage } from "./lib/errorUtils";
+import { dispatchMenuShortcut } from "./lib/menuShortcuts";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
@@ -251,6 +252,20 @@ function App() {
     };
   }, []);
 
+  // メニューバーの項目を、同じ働きのショートカットとして実行する
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen<string>("menu-shortcut", (event) => dispatchMenuShortcut(event.payload)).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
   // テーマを data-theme 属性に反映
   useEffect(() => {
     const root = document.documentElement;
@@ -430,6 +445,9 @@ function App() {
       style={{ color: "var(--text-primary)" }}
     >
       <TitleBar
+        onSidebarClick={toggleSidebar}
+        sidebarOpen={sidebarOpen}
+        onSettingsClick={() => setSettingsOpen(true)}
         onRecentClick={() => setRecentMenuOpen((prev) => !prev)}
         onSqlClick={hasTable || sqlOpen ? toggleSqlPanel : undefined}
       >
@@ -456,6 +474,7 @@ function App() {
             <ViewerArea />
           ) : (
             <EmptyState
+              onOpenFolder={() => { void openFolderWithDialog(() => setSidebarOpen(true)); }}
               onOpenFile={async (path) => {
                 const { addTab, setActiveTab } = useTabStore.getState();
                 await handleOpenPath(path, addTab, setActiveTab);

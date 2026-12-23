@@ -11,13 +11,13 @@ function ToastIcon({ type }: { type: ToastItem["type"] }) {
 function colorClass(type: ToastItem["type"]): string {
   switch (type) {
     case "error":
-      return "bg-red-600 text-white";
+      return "bg-red-700 text-white";
     case "warning":
-      return "bg-yellow-500 text-white";
+      return "bg-yellow-400 text-black";
     case "success":
-      return "bg-green-600 text-white";
+      return "bg-green-700 text-white";
     default:
-      return "bg-blue-600 text-white";
+      return "bg-[var(--menu-bg)] text-[var(--text-primary)] border border-[var(--border)]";
   }
 }
 

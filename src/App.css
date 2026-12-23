@@ -37,7 +37,7 @@ body {
   --viewer-bg: #131316;
   --border-color: #2b2b31;
   --text-primary: #d6d3cd;
-  --text-secondary: #8b8780;
+  --text-secondary: #97938b;
   --text-active: #f5f2ec;
 
   --bg-primary: #18181c;
@@ -50,6 +50,10 @@ body {
   --tab-active-bg: #26262c;
   --menu-bg: #1e1e23;
   --selection: color-mix(in srgb, var(--accent) 24%, var(--viewer-bg));
+  --danger: #f87171;
+  --warn: #fbbf24;
+  --info: #60a5fa;
+  --badge-ink: 100%;
 }
 
 [data-theme="dark"] {
@@ -60,7 +64,7 @@ body {
   --viewer-bg: #131316;
   --border-color: #2b2b31;
   --text-primary: #d6d3cd;
-  --text-secondary: #8b8780;
+  --text-secondary: #97938b;
   --text-active: #f5f2ec;
 
   --bg-primary: #18181c;
@@ -73,6 +77,10 @@ body {
   --tab-active-bg: #26262c;
   --menu-bg: #1e1e23;
   --selection: color-mix(in srgb, var(--accent) 24%, var(--viewer-bg));
+  --danger: #f87171;
+  --warn: #fbbf24;
+  --info: #60a5fa;
+  --badge-ink: 100%;
 }
 
 [data-theme="light"] {
@@ -83,7 +91,7 @@ body {
   --viewer-bg: #fffdf8;
   --border-color: #e0dacd;
   --text-primary: #34312b;
-  --text-secondary: #86817a;
+  --text-secondary: #6b665f;
   --text-active: #14120e;
 
   --bg-primary: #f4f1ea;
@@ -96,6 +104,10 @@ body {
   --tab-active-bg: #ebe6da;
   --menu-bg: #fffdf8;
   --selection: color-mix(in srgb, var(--accent) 20%, var(--viewer-bg));
+  --danger: #b91c1c;
+  --warn: #92400e;
+  --info: #1d4ed8;
+  --badge-ink: 45%;
 }
 
 @media (prefers-color-scheme: light) {
@@ -107,7 +119,7 @@ body {
     --viewer-bg: #fffdf8;
     --border-color: #e0dacd;
     --text-primary: #34312b;
-    --text-secondary: #86817a;
+    --text-secondary: #6b665f;
     --text-active: #14120e;
 
     --bg-primary: #f4f1ea;
@@ -119,7 +131,11 @@ body {
     --accent-fg: #ffffff;
     --tab-active-bg: #ebe6da;
     --menu-bg: #fffdf8;
-  --selection: color-mix(in srgb, var(--accent) 20%, var(--viewer-bg));
+    --selection: color-mix(in srgb, var(--accent) 20%, var(--viewer-bg));
+    --danger: #b91c1c;
+    --warn: #92400e;
+    --info: #1d4ed8;
+    --badge-ink: 45%;
   }
 }
 

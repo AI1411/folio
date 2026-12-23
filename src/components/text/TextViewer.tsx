@@ -34,9 +34,9 @@ type LoadState =
   | { status: "ready"; result: TextResult };
 
 const LEVEL_COLOR: Record<LogLevel, string> = {
-  error: "#f87171",
-  warn: "#fbbf24",
-  info: "#60a5fa",
+  error: "var(--danger)",
+  warn: "var(--warn)",
+  info: "var(--info)",
   debug: "var(--text-secondary)",
 };
 

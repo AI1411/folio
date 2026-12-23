@@ -159,7 +159,7 @@ export function SqlPanel() {
             style={{ backgroundColor: "var(--viewer-bg)", borderColor: "var(--border-color)", color: "var(--text-primary)" }}
           />
           {error && (
-            <div role="alert" className="px-3 py-1.5 text-xs shrink-0 break-words" style={{ color: "#f87171" }}>
+            <div role="alert" className="px-3 py-1.5 text-xs shrink-0 break-words" style={{ color: "var(--danger)" }}>
               {error}
             </div>
           )}

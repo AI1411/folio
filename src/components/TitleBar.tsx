@@ -5,12 +5,29 @@ import { flushSession } from "../lib/session";
 import { useTabStore } from "../stores";
 
 interface Props {
+  onSidebarClick?: () => void;
+  sidebarOpen?: boolean;
+  onSettingsClick?: () => void;
   onRecentClick?: () => void;
   onSqlClick?: () => void;
   children?: React.ReactNode;
 }
 
-export function TitleBar({ onRecentClick, onSqlClick, children }: Props) {
+const iconProps = {
+  width: 16,
+  height: 16,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.75,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+const iconButton =
+  "h-7 w-7 flex items-center justify-center rounded-lg cursor-pointer shrink-0 transition-colors hover:bg-[var(--bg-hover)]";
+
+export function TitleBar({ onSidebarClick, sidebarOpen, onSettingsClick, onRecentClick, onSqlClick, children }: Props) {
   const appWindow = getCurrentWindow();
   const allowCloseRef = useRef(false);
 
@@ -60,6 +77,21 @@ export function TitleBar({ onRecentClick, onSqlClick, children }: Props) {
         paddingLeft: 84,
       }}
     >
+      {onSidebarClick && (
+        <button
+          title="サイドバー (⌘B)"
+          aria-label="サイドバー"
+          aria-pressed={sidebarOpen}
+          onClick={onSidebarClick}
+          className={iconButton}
+          style={{ color: sidebarOpen ? "var(--accent)" : "var(--text-secondary)" }}
+        >
+          <svg {...iconProps}>
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <path d="M9 4v16" />
+          </svg>
+        </button>
+      )}
       {onRecentClick && (
         <button
           title="最近開いたファイル"
@@ -79,6 +111,21 @@ export function TitleBar({ onRecentClick, onSqlClick, children }: Props) {
           style={{ color: "var(--text-secondary)" }}
         >
           SQL
+        </button>
+      )}
+      {onSettingsClick && (
+        <button
+          title="設定 (⌘,)"
+          aria-label="設定"
+          onClick={onSettingsClick}
+          className={`${iconButton} ml-auto`}
+          style={{ color: "var(--text-secondary)" }}
+        >
+          <svg {...iconProps}>
+            <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+            <circle cx="16" cy="7" r="2.5" />
+            <circle cx="8" cy="17" r="2.5" />
+          </svg>
         </button>
       )}
     </div>

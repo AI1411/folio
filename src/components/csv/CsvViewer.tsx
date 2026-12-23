@@ -595,7 +595,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
     return (
       <div
         className="flex-1 flex items-center justify-center text-sm"
-        style={{ color: "#f87171" }}
+        style={{ color: "var(--danger)" }}
       >
         エラー: {tabState.error}
       </div>

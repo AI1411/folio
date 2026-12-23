@@ -60,9 +60,9 @@ export function ActiveFiltersBar({
           key={f.column_index ?? f.column}
           className="flex items-center gap-1 text-xs rounded px-2 py-0.5"
           style={{
-            border: "1px solid #3b82f6",
+            border: "1px solid var(--accent)",
             color: "var(--accent)",
-            backgroundColor: "rgba(59,130,246,0.1)",
+            backgroundColor: "color-mix(in srgb, var(--accent) 12%, transparent)",
             flexShrink: 0,
           }}
         >
