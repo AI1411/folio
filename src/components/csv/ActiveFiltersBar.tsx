@@ -1,6 +1,4 @@
-import { save } from "@tauri-apps/plugin-dialog";
-import { invoke } from "@tauri-apps/api/core";
-import { showError } from "../../stores/toastStore";
+import { exportCsv } from "../../lib/exportCsv";
 import type { FilterCondition } from "../../types";
 
 const FILTER_TYPE_LABELS: Record<FilterCondition["filter_type"], string> = {
@@ -40,21 +38,7 @@ export function ActiveFiltersBar({
       await onExport();
       return;
     }
-    try {
-      const outputPath = await save({
-        filters: [{ name: "CSV", extensions: ["csv"] }],
-        defaultPath: "filtered.csv",
-      });
-      if (!outputPath) return;
-      await invoke("export_csv", {
-        path: filePath,
-        delimiter,
-        outputPath,
-        conditions: filters,
-      });
-    } catch (err) {
-      showError(`CSV エクスポートに失敗しました: ${String(err)}`);
-    }
+    await exportCsv(filePath, delimiter, filters);
   };
 
   return (

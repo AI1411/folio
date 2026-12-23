@@ -385,7 +385,7 @@ describe("CsvViewer の既定の区切り文字", () => {
 
 describe("CsvViewer の行のコピー", () => {
   const cellAt = (container: HTMLElement, text: string) =>
-    container.querySelector<HTMLElement>(`.cursor-pointer[title="${text}"]`)!;
+    container.querySelector<HTMLElement>(`.cursor-default[title="${text}"]`)!;
   const copied = () => vi.mocked(writeText).mock.lastCall?.[0];
 
   async function copyAs(target: HTMLElement, label: string) {
@@ -415,6 +415,50 @@ describe("CsvViewer の行のコピー", () => {
     await copyAs(cellAt(container, "3"), "2 行を SQL の INSERT 文でコピー");
     expect(copied()).toBe("INSERT INTO users (id, name) VALUES\n  (3, 'c'),\n  (1, 'a');");
     expect(useToastStore.getState().toasts[0]?.message).toBe("2 行を SQL の INSERT 文でコピーしました");
+  });
+
+  const grid = (container: HTMLElement) => container.querySelector<HTMLElement>(".overflow-auto.relative")!;
+
+  it("⌘C で、選んだセルだけをタブ区切りでコピーする", async () => {
+    const container = await open([["3", "c\tc"], ["1", "a"], ["2", "b"]]);
+    fireEvent.click(cellAt(container, "3"));
+    fireEvent.keyDown(grid(container), { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(grid(container), { key: "ArrowDown", shiftKey: true });
+    await act(async () => {
+      fireEvent.keyDown(grid(container), { key: "c", metaKey: true });
+    });
+    expect(copied()).toBe('3\t"c\tc"\n1\ta');
+  });
+
+  it("矢印キーで選択を動かし、端より先へは出ない", async () => {
+    const container = await open([["3", "c"], ["1", "a"], ["2", "b"]]);
+    const anchor = () => useCsvStore.getState().tabs.t1.selectedAnchor;
+    fireEvent.click(cellAt(container, "3"));
+    fireEvent.keyDown(grid(container), { key: "ArrowUp" });
+    expect(anchor()).toEqual({ row: 0, col: 0 });
+    fireEvent.keyDown(grid(container), { key: "ArrowDown", metaKey: true });
+    expect(anchor()).toEqual({ row: 2, col: 0 });
+  });
+
+  it("⌘A で読み込んでいない行まで選ぶと、全行を読んで合計を出す", async () => {
+    const container = await open(Array.from({ length: TOTAL }, (_, i) => ["1", `n${i}`]));
+    await act(async () => {
+      fireEvent.keyDown(grid(container), { key: "a", metaKey: true });
+    });
+    expect(screen.getByText(`合計: ${TOTAL}`)).toBeInTheDocument();
+    expect(useCsvStore.getState().tabs.t1.loadedRows).toBe(TOTAL);
+  });
+
+  it("見出しの右クリックから、その列までを固定して解除する", async () => {
+    const container = await open([["3", "c"]]);
+    const pick = (label: string) => {
+      fireEvent.contextMenu(sortButtons(container)[1]);
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
+    };
+    pick("この列まで固定");
+    expect(useCsvStore.getState().tabs.t1.pinnedCount).toBe(2);
+    pick("固定を解除");
+    expect(useCsvStore.getState().tabs.t1.pinnedCount).toBe(0);
   });
 
   it("選択範囲の外を右クリックすると、その行だけを選んでコピーする", async () => {

@@ -49,6 +49,7 @@ body {
   --accent-fg: #1a1204;
   --tab-active-bg: #26262c;
   --menu-bg: #1e1e23;
+  --selection: color-mix(in srgb, var(--accent) 24%, var(--viewer-bg));
 }
 
 [data-theme="dark"] {
@@ -71,6 +72,7 @@ body {
   --accent-fg: #1a1204;
   --tab-active-bg: #26262c;
   --menu-bg: #1e1e23;
+  --selection: color-mix(in srgb, var(--accent) 24%, var(--viewer-bg));
 }
 
 [data-theme="light"] {
@@ -93,6 +95,7 @@ body {
   --accent-fg: #ffffff;
   --tab-active-bg: #ebe6da;
   --menu-bg: #fffdf8;
+  --selection: color-mix(in srgb, var(--accent) 20%, var(--viewer-bg));
 }
 
 @media (prefers-color-scheme: light) {
@@ -116,6 +119,7 @@ body {
     --accent-fg: #ffffff;
     --tab-active-bg: #ebe6da;
     --menu-bg: #fffdf8;
+  --selection: color-mix(in srgb, var(--accent) 20%, var(--viewer-bg));
   }
 }
 
