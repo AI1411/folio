@@ -1,3 +1,4 @@
+import { tryParseEntireNumber } from "../../lib/compareCellValues";
 import type { SelectedCell } from "../../stores/csvStore";
 
 interface StatsResult {
@@ -29,8 +30,9 @@ export function computeStats(
     for (let c = minCol; c <= maxCol; c++) {
       const v = rows[r]?.[c];
       if (v === undefined || v === "") continue;
-      const x = parseFloat(v);
-      if (isNaN(x)) continue;
+      // 並べ替えと同じ規則で読む。"1,234" は 1234、"2026-12-01" は数値にしない
+      const x = tryParseEntireNumber(v);
+      if (x === null) continue;
       n++;
       sum += x;
       if (x < min) min = x;
@@ -78,7 +80,7 @@ export function StatusBar({
     <div
       className="flex items-center gap-4 px-3 text-xs border-t flex-shrink-0 overflow-x-auto"
       style={{
-        height: 24,
+        height: "1.75rem",
         borderColor: "var(--border-color)",
         color: "var(--text-secondary)",
         backgroundColor: "var(--tabbar-bg)",

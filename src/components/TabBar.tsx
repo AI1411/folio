@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { Tab } from "./Tab";
 import { confirmCloseDirtyTabs, confirmUnsaved } from "../lib/confirmUnsaved";
+import { duplicateTabFolders } from "../lib/tabLabels";
 import { useTabStore } from "../stores";
 
 async function closeTabSafely(tabId: string, removeTab: (id: string) => void) {
@@ -63,6 +64,7 @@ export function TabBar({ onNewTab }: TabBarProps) {
     closeTabsToRight,
   } = useTabStore();
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const folders = useMemo(() => duplicateTabFolders(tabs), [tabs]);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const handleDragStart = useCallback((e: React.DragEvent, tabId: string) => {
@@ -109,32 +111,36 @@ export function TabBar({ onNewTab }: TabBarProps) {
   return (
     <div
       data-tauri-drag-region
-      className="flex-1 min-w-0 h-full flex items-center gap-1 overflow-x-auto no-scrollbar"
+      className="flex-1 min-w-0 h-full flex items-center gap-1"
       onDragLeave={() => setDragOverIndex(null)}
     >
-      {tabs.map((tab, index) => (
-        <div
-          key={tab.id}
-          className="flex items-center h-8 shrink-0"
-          style={{
-            opacity: dragOverIndex === index ? 0.5 : 1,
-          }}
-        >
-          <Tab
-            tab={tab}
-            isActive={tab.id === activeTabId}
-            index={index}
-            onActivate={() => setActiveTab(tab.id)}
-            onClose={() => {
-              void closeTabSafely(tab.id, removeTab);
+      {/* 「+」はタブが多くても隠れないよう、スクロールする範囲の外に置く */}
+      <div data-tauri-drag-region className="min-w-0 h-full flex items-center gap-1 overflow-x-auto no-scrollbar">
+        {tabs.map((tab, index) => (
+          <div
+            key={tab.id}
+            className="flex items-center h-8 shrink-0"
+            style={{
+              opacity: dragOverIndex === index ? 0.5 : 1,
             }}
-            onContextMenu={handleContextMenu}
-            onDragStart={handleDragStart}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
-          />
-        </div>
-      ))}
+          >
+            <Tab
+              tab={tab}
+              folder={folders[tab.id]}
+              isActive={tab.id === activeTabId}
+              index={index}
+              onActivate={() => setActiveTab(tab.id)}
+              onClose={() => {
+                void closeTabSafely(tab.id, removeTab);
+              }}
+              onContextMenu={handleContextMenu}
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
+            />
+          </div>
+        ))}
+      </div>
 
       <button
         type="button"

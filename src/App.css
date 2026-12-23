@@ -149,7 +149,7 @@ body {
 
 /* ─── Markdown Body ──────────────────────────────────────────────────── */
 .markdown-body {
-  font-size: 15px;
+  font-size: 1.071rem;
   line-height: 1.7;
   color: var(--text-primary);
 }
@@ -196,6 +196,18 @@ body {
   padding: 0;
   font-size: 0.875em;
   font-family: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, monospace;
+}
+.markdown-body .shiki { background-color: var(--shiki-dark-bg); }
+.markdown-body .shiki, .markdown-body .shiki span { color: var(--shiki-dark); }
+[data-theme="light"] .markdown-body .shiki { background-color: var(--shiki-light-bg); }
+[data-theme="light"] .markdown-body .shiki,
+[data-theme="light"] .markdown-body .shiki span { color: var(--shiki-light); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .markdown-body a { color: var(--accent); }
+  :root:not([data-theme="dark"]) .markdown-body pre { background-color: #f6f8fa; }
+  :root:not([data-theme="dark"]) .markdown-body .shiki { background-color: var(--shiki-light-bg); }
+  :root:not([data-theme="dark"]) .markdown-body .shiki,
+  :root:not([data-theme="dark"]) .markdown-body .shiki span { color: var(--shiki-light); }
 }
 .markdown-body blockquote {
   border-left: 4px solid var(--border-color);
@@ -266,7 +278,7 @@ mark[data-search-match] {
   min-width: max-content;
   background: transparent !important;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12.5px;
+  font-size: 0.893rem;
   line-height: 1.6;
   counter-reset: ln;
   tab-size: 2;
@@ -309,7 +321,7 @@ mark[data-current] { background-color: #f59e0b; }
   --tree-constant: #c4b5fd;
   padding: 8px 0;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12.5px;
+  font-size: 0.893rem;
 }
 [data-theme="light"] .tree-viewer {
   --tree-key: #b45309;

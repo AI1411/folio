@@ -3,6 +3,7 @@ import type { SearchHit } from "../types";
 import type { SearchOptions } from "../stores/searchStore";
 import { useFolderSearchStore } from "../stores/folderSearchStore";
 import { MAX_TOTAL_HITS } from "../lib/folderSearch";
+import { isImeKey } from "../lib/keyboard";
 import { FileTypeIcon } from "./FileTypeIcon";
 
 /** 入力が止まってから検索を始めるまでの時間 (ミリ秒)。1 文字ごとに全ファイルを読み直さないため */
@@ -84,9 +85,9 @@ export function FolderSearchPanel({ root, focusSeq, onOpenHit }: Props) {
 
   return (
     <div
-      className="flex-1 flex flex-col min-h-0 text-[13px]"
+      className="flex-1 flex flex-col min-h-0 text-[0.929rem]"
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
+        if (isImeKey(e.nativeEvent)) return;
         if (e.key === "ArrowDown") moveFocus(e, 1);
         else if (e.key === "ArrowUp") moveFocus(e, -1);
       }}
@@ -101,7 +102,7 @@ export function FolderSearchPanel({ root, focusSeq, onOpenHit }: Props) {
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && root) void search(root);
+            if (e.key === "Enter" && !isImeKey(e.nativeEvent) && root) void search(root);
           }}
           placeholder="フォルダ内を検索"
           aria-label="フォルダ内を検索"
@@ -203,7 +204,7 @@ export function FolderSearchPanel({ root, focusSeq, onOpenHit }: Props) {
                       className="block w-full text-left pl-9 pr-2 py-0.5 cursor-default outline-none hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-hover)]"
                       style={selected === id ? { boxShadow: "inset 2px 0 0 var(--accent)" } : undefined}
                     >
-                      <span className="block truncate text-[11px]" style={muted}>
+                      <span className="block truncate text-[0.786rem]" style={muted}>
                         {placeLabel(hit)}
                       </span>
                       <span className="block truncate">

@@ -291,13 +291,17 @@ function App() {
     // UI
     "cmd+b": () => setSidebarOpen((prev) => !prev),
     // ズーム
+    // "+" の打ち方は配列で違う (US は Shift+=、JIS は Shift+;)。Shift を押しても
+    // key が "=" や ";" のままになる環境があるので、それも受ける
     "cmd++": () => useSettingsStore.getState().increaseZoom(),
+    "cmd+shift++": () => useSettingsStore.getState().increaseZoom(),
     "cmd+=": () => useSettingsStore.getState().increaseZoom(),
+    "cmd+shift+=": () => useSettingsStore.getState().increaseZoom(),
+    "cmd+shift+;": () => useSettingsStore.getState().increaseZoom(),
     "cmd+-": () => useSettingsStore.getState().decreaseZoom(),
     "cmd+0": () => useSettingsStore.getState().resetZoom(),
     "cmd+f": () => {
-      const { isOpen, setOpen } = useSearchStore.getState();
-      setOpen(!isOpen);
+      useSearchStore.getState().focusSearch();
     },
     "cmd+shift+f": () => {
       setSidebarOpen(true);

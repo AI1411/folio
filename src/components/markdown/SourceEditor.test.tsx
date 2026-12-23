@@ -23,3 +23,20 @@ describe("SourceEditor", () => {
     expect(textarea.getAttribute("spellcheck")).toBe("false");
   });
 });
+
+describe("SourceEditor の検索の目印", () => {
+  it("一致した箇所に目印を付け、いまの一致を区別する", () => {
+    render(
+      <SourceEditor
+        content={"folio と folio\n"}
+        onChange={() => {}}
+        matches={[{ start: 0, end: 5 }, { start: 8, end: 13 }]}
+        currentMatch={1}
+      />
+    );
+    const marks = screen.getByTestId("source-matches").querySelectorAll("mark");
+    expect(Array.from(marks, (m) => m.textContent)).toEqual(["folio", "folio"]);
+    expect(marks[0]).not.toHaveAttribute("data-current");
+    expect(marks[1]).toHaveAttribute("data-current");
+  });
+});

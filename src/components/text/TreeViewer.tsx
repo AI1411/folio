@@ -5,6 +5,7 @@ import { flattenTree, jqPath, parseTree, searchTree, type DataRoot, type TreeRow
 import { errorMessage } from "../../lib/errorUtils";
 import { buildRegex } from "../../lib/searchHighlight";
 import { useSearchStore } from "../../stores/searchStore";
+import { useZoomScale } from "../../stores/settingsStore";
 import { showError, showInfo } from "../../stores/toastStore";
 import { defaultTreeTab, useTreeStore } from "../../stores/treeStore";
 import { ContextMenu } from "../ContextMenu";
@@ -16,7 +17,7 @@ interface Props {
   isActive: boolean;
 }
 
-const ROW_HEIGHT = 22;
+const BASE_ROW_HEIGHT = 22;
 const INDENT = 16;
 /** 1 行に出す値の長さ。これより長い値はコピーして読んでもらう */
 const MAX_VALUE_CHARS = 500;
@@ -77,15 +78,17 @@ function Tree({ tabId, roots, isActive }: { tabId: string; roots: DataRoot[]; is
   const selectedIndex = useMemo(() => rows.findIndex((r) => r.id === selectedId), [rows, selectedId]);
   const selected = rows[selectedIndex] ?? null;
 
+  const rowHeight = Math.round(BASE_ROW_HEIGHT * useZoomScale());
   const scrollRef = useRef<HTMLDivElement>(null);
   const [initialOffset] = useState(() => useTreeStore.getState().tabs[tabId]?.scrollTop ?? 0);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 20,
     initialOffset,
   });
+  useLayoutEffect(() => virtualizer.measure(), [virtualizer, rowHeight]);
 
   // 再読み込みやテキスト表示から戻ったときに、同じ場所から見せる
   useLayoutEffect(() => {
@@ -135,7 +138,7 @@ function Tree({ tabId, roots, isActive }: { tabId: string; roots: DataRoot[]; is
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const page = Math.max(Math.floor((scrollRef.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1, 1);
+    const page = Math.max(Math.floor((scrollRef.current?.clientHeight ?? 0) / rowHeight) - 1, 1);
     const actions: Record<string, () => void> = {
       ArrowDown: () => moveTo(selectedIndex + 1),
       ArrowUp: () => moveTo(selectedIndex - 1),
@@ -193,7 +196,7 @@ function Tree({ tabId, roots, isActive }: { tabId: string; roots: DataRoot[]; is
                 aria-expanded={row.expandable ? row.open : undefined}
                 aria-selected={row === selected}
                 className="tree-row"
-                style={{ height: ROW_HEIGHT, top: item.start, paddingLeft: 8 + row.depth * INDENT }}
+                style={{ height: rowHeight, top: item.start, paddingLeft: 8 + row.depth * INDENT }}
                 onClick={() => select(tabId, row.id)}
                 onDoubleClick={() => toggleRow(row)}
                 onContextMenu={(e) => {

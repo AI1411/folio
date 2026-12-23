@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { isImeKey } from "../../lib/keyboard";
 import type { FilterCondition } from "../../types";
 
 const FILTER_TYPES: Array<{ value: FilterCondition["filter_type"]; label: string }> = [
@@ -111,6 +112,7 @@ export function FilterPopover({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
+          if (isImeKey(e.nativeEvent)) return;
           if (e.key === "Enter") handleApply();
           if (e.key === "Escape") onClose();
         }}

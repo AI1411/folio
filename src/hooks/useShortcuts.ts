@@ -1,33 +1,37 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { hasCommandKey } from "../lib/keyboard";
 
 /**
  * キーコンボの文字列形式: "cmd+key" | "cmd+shift+key" | "cmd+alt+key"
  * 例: "cmd+o", "cmd+w", "cmd+tab", "cmd+shift+tab", "cmd+1"
  *
- * "cmd" は metaKey (Mac) または ctrlKey (Windows/Linux) に対応する。
+ * "cmd" は metaKey (Mac) または ctrlKey (Windows/Linux) に、"ctrl" はどの OS でも ctrlKey に対応する。
+ * "+" のキー自体は "cmd++" と書く。
  */
 export type ShortcutKey = string;
 export type ShortcutMap = Record<ShortcutKey, (e: KeyboardEvent) => void>;
 
 interface ParsedCombo {
   cmd: boolean;
+  ctrl: boolean;
   shift: boolean;
   alt: boolean;
   key: string;
 }
 
 function parseCombo(combo: string): ParsedCombo {
-  const parts = combo.toLowerCase().split("+");
-  const cmd = parts.includes("cmd") || parts.includes("ctrl");
+  const plus = combo.endsWith("++");
+  const parts = (plus ? combo.slice(0, -2) : combo).toLowerCase().split("+");
+  const cmd = parts.includes("cmd");
+  const ctrl = parts.includes("ctrl");
   const shift = parts.includes("shift");
   const alt = parts.includes("alt");
-  const key = parts[parts.length - 1];
-  return { cmd, shift, alt, key };
+  const key = plus ? "+" : parts[parts.length - 1];
+  return { cmd, ctrl, shift, alt, key };
 }
 
 function matchesEvent(combo: ParsedCombo, e: KeyboardEvent): boolean {
-  const mod = e.metaKey || e.ctrlKey;
-  if (combo.cmd !== mod) return false;
+  if (combo.ctrl ? !e.ctrlKey || e.metaKey : combo.cmd !== hasCommandKey(e)) return false;
   if (combo.shift !== e.shiftKey) return false;
   if (combo.alt !== e.altKey) return false;
   return e.key.toLowerCase() === combo.key;

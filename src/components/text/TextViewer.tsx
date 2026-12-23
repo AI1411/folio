@@ -10,6 +10,7 @@ import { clearSearchMarks } from "../../lib/searchHighlight";
 import { useSearchStore } from "../../stores/searchStore";
 import { isTreePath } from "../../lib/dataTree";
 import { useTreeStore } from "../../stores/treeStore";
+import { useIsDark } from "../../hooks/useIsDark";
 import { TreeViewer } from "./TreeViewer";
 import { isJsonPath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
 
@@ -45,12 +46,6 @@ function LogLineView({ line }: { line: string }) {
       </span>
     </span>
   );
-}
-
-function isDark(): boolean {
-  const theme = document.documentElement.getAttribute("data-theme");
-  if (theme) return theme === "dark";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
 function ToggleButton({
@@ -104,6 +99,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true }: Prop
   const shown = pretty && prettyText !== null ? prettyText : raw;
   const lang = languageFor(filePath);
   const logMode = isLogPath(filePath);
+  const dark = useIsDark();
 
   useEffect(() => {
     let cancelled = false;
@@ -111,7 +107,6 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true }: Prop
     (async () => {
       const hl = await getHighlighter();
       if (!hl.getLoadedLanguages().includes(lang)) await hl.loadLanguage(lang as never);
-      const dark = isDark();
       const out = hl.codeToHtml(shown, {
         lang,
         theme: dark ? "folio-dark" : "folio-light",
@@ -122,7 +117,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true }: Prop
     return () => {
       cancelled = true;
     };
-  }, [shown, lang]);
+  }, [shown, lang, dark]);
 
   // 表示中の内容と一致する色付け結果だけを使う (整形の切替直後に古い結果を出さない)
   const html = highlighted && highlighted.src === shown && highlighted.lang === lang ? highlighted.html : null;

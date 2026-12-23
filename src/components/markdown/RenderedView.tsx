@@ -15,13 +15,6 @@ import { getHighlighter } from "../../lib/highlighter";
 
 mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
 
-function isDarkTheme(): boolean {
-  const theme = document.documentElement.getAttribute("data-theme");
-  if (theme === "dark") return true;
-  if (theme === "light") return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
 async function openMarkdownInNewTab(path: string): Promise<void> {
   try {
     const info = await openFile(path);
@@ -133,7 +126,6 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     // 2. Shiki シンタックスハイライト
     try {
       const highlighter = await getHighlighter();
-      const theme = isDarkTheme() ? "github-dark" : "github-light";
       const loadedLangs = highlighter.getLoadedLanguages();
 
       for (const codeEl of Array.from(
@@ -146,7 +138,12 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
         if (code.length > CODE_MAX_CHARS) continue;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const safeLang = loadedLangs.includes(lang as any) ? (lang as any) : "text";
-        const highlighted = highlighter.codeToHtml(code, { lang: safeLang, theme });
+        const highlighted = highlighter.codeToHtml(code, {
+          lang: safeLang,
+          // 両方の配色を CSS 変数で持たせ、テーマの切り替えには App.css で追従する
+          themes: { light: "github-light", dark: "github-dark" },
+          defaultColor: false,
+        });
         const wrapper = document.createElement("div");
         wrapper.innerHTML = highlighted;
         const shikiPre = wrapper.firstElementChild as HTMLElement | null;

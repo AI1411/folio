@@ -7,6 +7,7 @@ import { useSearchStore } from "../../stores/searchStore";
 import { jumpPlace } from "../../lib/searchJump";
 import { buildRegex } from "../../lib/searchHighlight";
 import { useShortcuts } from "../../hooks/useShortcuts";
+import { useSourceSearch } from "../../hooks/useSourceSearch";
 import { RenderedView } from "./RenderedView";
 import { TocSidebar } from "./TocSidebar";
 import { SourceEditor } from "./SourceEditor";
@@ -86,7 +87,10 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
   const loaded = Boolean(tab?.data) && !tab?.isLoading;
   const sourceShown = tab?.viewMode === "source" && loaded;
 
-  // ソース表示には検索の目印を付けられないので、フォルダ内検索で選んだ箇所や指定した行を選択状態にする
+  const sourceMatches = useSourceSearch(tab?.editContent ?? tab?.data?.raw ?? "", isActive && sourceShown);
+  const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
+
+  // フォルダ内検索で選んだ箇所や指定した行を選択状態にする
   useEffect(() => {
     const el = sourceRef.current;
     if (!isActive || !sourceShown || !el || selectedSeqRef.current === jumpSeq) return;
@@ -280,7 +284,13 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
         )}
 
         {viewMode === "source" && (
-          <SourceEditor content={editValue} onChange={handleContentChange} containerRef={sourceRef} />
+          <SourceEditor
+            content={editValue}
+            onChange={handleContentChange}
+            containerRef={sourceRef}
+            matches={sourceMatches}
+            currentMatch={currentMatchIndex}
+          />
         )}
 
         {viewMode === "split" && (

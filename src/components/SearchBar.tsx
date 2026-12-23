@@ -1,4 +1,5 @@
 import { useRef, useEffect } from "react";
+import { isImeKey } from "../lib/keyboard";
 import { useSearchStore } from "../stores/searchStore";
 
 export function SearchBar() {
@@ -8,11 +9,18 @@ export function SearchBar() {
   const options = useSearchStore((s) => s.options);
   const matchCount = useSearchStore((s) => s.matchCount);
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
+  const focusSeq = useSearchStore((s) => s.focusSeq);
 
   useEffect(() => {
     // フォルダ内検索の結果から開いたときは、結果の一覧で続けて選べるようフォーカスを移さない
     if (isOpen && !useSearchStore.getState().jump) inputRef.current?.focus();
   }, [isOpen]);
+
+  useEffect(() => {
+    if (focusSeq === 0) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [focusSeq]);
 
   if (!isOpen) return null;
 
@@ -36,6 +44,7 @@ export function SearchBar() {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
+          if (isImeKey(e.nativeEvent)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             if (e.shiftKey) prevMatch();

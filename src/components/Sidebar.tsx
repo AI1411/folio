@@ -105,7 +105,7 @@ export function Sidebar({
         role="tree"
         tabIndex={0}
         onKeyDown={onKeyDown}
-        className="flex-1 overflow-y-auto outline-none text-[13px] pb-2"
+        className="flex-1 overflow-y-auto outline-none text-[0.929rem] pb-2"
       >
         {!root && (
           <div className="px-3 py-4 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
@@ -140,7 +140,7 @@ export function Sidebar({
                 }}
               >
                 {entry.is_dir ? (
-                  <span aria-hidden className="w-[22px] text-center text-[10px]" style={{ color: "var(--text-secondary)" }}>{isOpen ? "▾" : "▸"}</span>
+                  <span aria-hidden className="w-[22px] text-center text-[0.714rem]" style={{ color: "var(--text-secondary)" }}>{isOpen ? "▾" : "▸"}</span>
                 ) : (
                   <FileTypeIcon filePath={entry.name} />
                 )}

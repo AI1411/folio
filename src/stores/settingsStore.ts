@@ -43,6 +43,9 @@ const ZOOM_MAX = 32;
 const ZOOM_STEP = 2;
 const ZOOM_DEFAULT = 14;
 
+/** 既定の大きさを 1 とした倍率。rem で書けない、JS で位置を計算する表やツリーに使う */
+export const useZoomScale = () => useSettingsStore((s) => s.zoomLevel / ZOOM_DEFAULT);
+
 interface PersistedSettings {
   theme: Theme;
   zoomLevel: number;

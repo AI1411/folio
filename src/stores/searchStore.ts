@@ -38,7 +38,11 @@ interface SearchStore {
   jump: SearchJump | null;
   /** jumpTo のたびに増える。同じ検索語で別の結果を選んだときも、ビューアに探し直させる */
   jumpSeq: number;
+  /** focusSearch のたびに増える。検索欄が開いたままでも、フォーカスを移させる */
+  focusSeq: number;
   setOpen: (open: boolean) => void;
+  /** ⌘F。検索欄を開き、開いていればそこへ移る */
+  focusSearch: () => void;
   setQuery: (query: string) => void;
   setOptions: (options: SearchOptions) => void;
   /** 検索バーを開き、指定した場所の一致へ移動する */
@@ -64,8 +68,10 @@ export const useSearchStore = create<SearchStore>((set, get) => ({
   pdfMatches: [],
   jump: null,
   jumpSeq: 0,
+  focusSeq: 0,
 
   setOpen: (open) => set({ isOpen: open }),
+  focusSearch: () => set((s) => ({ isOpen: true, focusSeq: s.focusSeq + 1 })),
   setQuery: (query) => set({ query, currentMatchIndex: 0, jump: null }),
   setOptions: (options) => set({ options, currentMatchIndex: 0, jump: null }),
   jumpTo: (jump, query, options) =>
