@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useSettingsStore, type Theme, type CsvSettings, type PdfSettings, type MarkdownSettings } from "../stores/settingsStore";
 import { installCli, isCliInstalled } from "../lib/cliCommands";
 import { errorMessage } from "../lib/errorUtils";
+import { useReadMarksStore } from "../stores/readMarksStore";
 import { showError } from "../stores/toastStore";
 
 type TabId = "general" | "csv" | "pdf" | "markdown";
@@ -87,6 +88,7 @@ export function SettingsDialog({ onClose }: Props) {
     pdfSettings, setPdfSettings,
     markdownSettings, setMarkdownSettings,
     restoreSession, setRestoreSession,
+    markChanges,
     traceOnClick, setTraceOnClick,
   } = useSettingsStore();
 
@@ -210,6 +212,21 @@ export function SettingsDialog({ onClose }: Props) {
                     aria-label="前回開いていたファイルを起動時に開く"
                     checked={restoreSession}
                     onChange={(e) => setRestoreSession(e.target.checked)}
+                    style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+                  />
+                </SettingRow>
+                <SettingRow label="前回読んだ後に変わった場所に印を付ける">
+                  <input
+                    type="checkbox"
+                    aria-label="前回読んだ後に変わった場所に印を付ける"
+                    title="切ると、比べるための記録も消します"
+                    checked={markChanges}
+                    onChange={(e) => {
+                      useReadMarksStore
+                        .getState()
+                        .setEnabled(e.target.checked)
+                        .catch((err) => showError(`印の記録を消せませんでした: ${errorMessage(err)}`));
+                    }}
                     style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
                   />
                 </SettingRow>

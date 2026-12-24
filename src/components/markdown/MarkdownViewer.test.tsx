@@ -402,3 +402,33 @@ describe("MarkdownViewer の既定の表示", () => {
     expect(useSearchStore.getState().jump).toBeNull();
   });
 });
+describe("MarkdownViewer の前回読んだ後の変化の印", () => {
+  it("自分で保存した内容だけを、自分の編集として比べる。空行は比べない", async () => {
+    const { useReadMarksStore } = await import("../../stores/readMarksStore");
+    const load = vi.fn<ReturnType<typeof useReadMarksStore.getState>["load"]>(() => Promise.resolve());
+    const original = useReadMarksStore.getState().load;
+    useReadMarksStore.setState({ load });
+    const cmds = await import("../../lib/markdownCommands");
+    const md = (raw: string) => ({ html: "", toc: [], frontmatter: null, raw, encoding: "UTF-8" });
+    useMarkdownStore.setState({ tabs: {} });
+    vi.mocked(cmds.readMarkdown).mockResolvedValue(md("a\n\nb"));
+    vi.mocked(cmds.saveMarkdown).mockResolvedValue(undefined);
+    vi.mocked(cmds.renderMarkdownString).mockImplementation((content) => Promise.resolve(md(content)));
+
+    const { rerender } = render(<MarkdownViewer tabId="own" filePath="/own.md" />);
+    fireEvent.click(await screen.findByText("ソース"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "a\n\nb\n\nc" } });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true }));
+    });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+    vi.mocked(cmds.readMarkdown).mockResolvedValue(md("a\n\nb\n\nd"));
+    rerender(<MarkdownViewer tabId="own" filePath="/own.md" reloadCount={1} />);
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+
+    const seen = load.mock.calls.map(([, , source, own]) => ["units" in source && source.units.length, own]);
+    expect(seen).toEqual([[2, false], [3, true], [3, false]]);
+    useReadMarksStore.setState({ load: original });
+  });
+});

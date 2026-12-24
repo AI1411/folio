@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { useSearchStore } from "../../stores/searchStore";
+import { useReadMarksStore } from "../../stores/readMarksStore";
 import { useToastStore } from "../../stores/toastStore";
+import { viewportOf } from "../../lib/readMarks";
 import { TextViewer } from "./TextViewer";
 
 // vi.fn() が返した拒否済み Promise を未処理の拒否として報告してしまうため、素の関数で差し替える
@@ -178,5 +180,32 @@ describe("TextViewer", () => {
       });
       expect(useSearchStore.getState().matchCount).toBe(7);
     });
+  });
+});
+
+describe("TextViewer の前回読んだ後の変化の印", () => {
+  const marked = () =>
+    Array.from(document.querySelectorAll("[data-unread]")).map((el) => [el.textContent, el.getAttribute("data-unread")]);
+
+  it("変わった行に付き、整形した表示では消え、移動すると元の表示に戻る", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    readImpl = () => Promise.resolve(result('{\r\n"a": 1,\r\n"b": 2\r\n}'));
+    render(<TextViewer tabId="m" filePath="/tmp/m.json" />);
+    await screen.findByText(/4 行/);
+    const show = (total: number) =>
+      act(() =>
+        useReadMarksStore.setState({ tabs: { m: { version: 1, total, changed: [[1, 2]], removed: [4] } } })
+      );
+    // 読み直しの途中で行数が合わない間は付けない
+    show(9);
+    expect(marked()).toEqual([]);
+    show(4);
+    expect(marked()).toEqual([[expect.stringContaining('"a": 1'), "changed"], ["}", "removed-after"]]);
+
+    fireEvent.click(screen.getByText("JSON を整形"));
+    expect(marked()).toEqual([]);
+    expect(viewportOf("m")?.visible()).toEqual([]);
+    act(() => viewportOf("m")?.reveal(1));
+    expect(marked()).toHaveLength(2);
   });
 });

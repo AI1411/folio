@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMarkdownStore } from "../../stores/markdownStore";
 import { useTabStore } from "../../stores/tabStore";
 import { showError, showWarning } from "../../stores/toastStore";
@@ -14,6 +14,7 @@ import { RenderedView } from "./RenderedView";
 import { TocSidebar } from "./TocSidebar";
 import { SourceEditor } from "./SourceEditor";
 import { SplitView } from "./SplitView";
+import { useMarkdownMarks } from "./markdownMarks";
 import type { ViewMode } from "../../types";
 
 interface MarkdownViewerProps {
@@ -102,6 +103,15 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
     const timer = setTimeout(() => renderPreview(content), 300);
     return () => clearTimeout(timer);
   }, [tab?.editContent, tab?.data?.raw, tab?.viewMode, tabId]);
+
+  // 自分で編集して保存した所には、前回読んだ後の変化の印を付けない
+  const savedRef = useRef<string | null>(null);
+  const takeOwnEdit = useCallback((raw: string) => {
+    const own = savedRef.current === raw;
+    savedRef.current = null;
+    return own;
+  }, []);
+  const marks = useMarkdownMarks(tabId, filePath, tab?.data?.raw ?? null, takeOwnEdit);
 
   const jumpSeq = useSearchStore((s) => s.jumpSeq);
   const selectedSeqRef = useRef(0);
@@ -194,6 +204,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
         saveMarkdown(filePath, content, encoding)
           .then(() => renderMarkdownString(content))
           .then((result) => {
+            savedRef.current = content;
             setData(tabId, {
               ...result,
               // preserve file encoding; render_markdown_string always reports UTF-8
@@ -303,6 +314,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
               containerRef={containerRef}
               onScroll={() => handleScroll()}
               readInitialScroll={() => keptScroll(tabId)?.top ?? 0}
+              marks={marks}
             />
           </>
         )}
@@ -315,6 +327,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
             containerRef={sourceRef}
             matches={sourceMatches}
             currentMatch={currentMatchIndex}
+            marks={tab.isDirty ? null : marks}
           />
         )}
 
@@ -325,6 +338,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
             filePath={filePath}
             isActive={isActive}
             onChange={handleContentChange}
+            marks={tab.isDirty ? null : marks}
           />
         )}
       </div>

@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FilterCondition } from "../../../types";
+import { viewportOf, type UnreadMarks } from "../../../lib/readMarks";
 
 // Rust 側のコマンドの代わり。ファイル全体 (table.rows) を対象に絞り込み・並べ替えをする
 const table = { headers: [] as string[], rows: [] as string[][] };
+/** 前回読んだ後の変化として返すもの */
+const unread: { marks: UnreadMarks | null } = { marks: null };
 const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
 
 function useTable(headers: string[], rows: string[][]) {
@@ -55,6 +58,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       const sorted = matching(conditions).sort((a, b) => sign * (Number(a.row[0]) - Number(b.row[0])));
       return Promise.resolve(csvData(sorted, true));
     }
+    if (cmd === "diff_since_read") return Promise.resolve(unread.marks);
     return Promise.resolve([]);
   }),
 }));
@@ -88,6 +92,7 @@ async function applyFilter(container: HTMLElement, columnIndex: number, value: s
 
 beforeEach(() => {
   calls.length = 0;
+  unread.marks = null;
   useCsvStore.setState({ tabs: {} });
   // jsdom にはレイアウトが無いので、スクロール領域を 1200x600 の画面として扱わせる
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
@@ -534,5 +539,27 @@ describe("CsvViewer の行のコピー", () => {
     expect(useToastStore.getState().toasts).toMatchObject([
       { type: "error", message: "行のコピーに失敗しました: denied" },
     ]);
+  });
+});
+
+describe("CsvViewer の前回読んだ後の変化の印", () => {
+  const markedRows = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll(".absolute[data-unread]")).map((el) => [
+      el.firstElementChild?.textContent,
+      el.getAttribute("data-unread"),
+    ]);
+
+  it("並べ替えても元の行に付き、隠れていない行へ移動できる", async () => {
+    useTable(["n"], descendingNumbers());
+    // 位置は見出しを 0 と数えるので、データの 2 行目は 2
+    unread.marks = { version: 1, total: TOTAL + 1, changed: [[0, 1], [2, 3]], removed: [4] };
+    const { container } = render(<CsvViewer tabId="u" filePath="/u.csv" />);
+    await waitFor(() => expect(markedRows(container)).toEqual([["2", "changed"], ["4", "removed"]]));
+    expect(container.querySelector(".sticky[data-unread]")?.textContent).toContain("n");
+
+    await act(async () => void fireEvent.click(sortButtons(container)[0]));
+    act(() => viewportOf("u")?.reveal(2));
+    // 値が大きい順の 2 行目は、昇順では最後から 2 番目
+    expect(useCsvStore.getState().tabs.u.selectedAnchor).toEqual({ row: TOTAL - 2, col: 0 });
   });
 });

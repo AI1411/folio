@@ -1,6 +1,7 @@
 import React, { useRef } from "react";
 import { SourceEditor } from "./SourceEditor";
 import { RenderedView } from "./RenderedView";
+import type { MarkdownMarks } from "./markdownMarks";
 
 interface SplitViewProps {
   content: string;
@@ -8,9 +9,10 @@ interface SplitViewProps {
   filePath: string;
   isActive?: boolean;
   onChange: (content: string) => void;
+  marks?: MarkdownMarks | null;
 }
 
-export function SplitView({ content, html, filePath, isActive, onChange }: SplitViewProps) {
+export function SplitView({ content, html, filePath, isActive, onChange, marks }: SplitViewProps) {
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const syncingRef = useRef(false);
@@ -64,6 +66,7 @@ export function SplitView({ content, html, filePath, isActive, onChange }: Split
           isActive={isActive}
           containerRef={previewRef}
           onScroll={handlePreviewScroll}
+          marks={marks}
         />
       </div>
     </div>
