@@ -547,6 +547,7 @@ export function VirtualTable({
           return (
             <div
               key={virtualRow.key}
+              data-row-index={virtualRow.index}
               className="flex absolute top-0 left-0 w-full"
               style={{
                 height: rowHeight,

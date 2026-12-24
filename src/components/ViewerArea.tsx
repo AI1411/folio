@@ -7,6 +7,7 @@ import { XlsxViewer } from "./xlsx/XlsxViewer";
 import { ImageViewer } from "./image/ImageViewer";
 import { TextViewer } from "./text/TextViewer";
 import { SearchBar } from "./SearchBar";
+import { useNumberMenu } from "./trace/NumberMenu";
 import type { Tab } from "../stores/tabStore";
 
 function renderViewer(tab: Tab, isActive: boolean) {
@@ -56,12 +57,14 @@ export function ViewerArea() {
   const [shownIds, setShownIds] = useState<ReadonlySet<string>>(new Set());
   if (activeTabId && !shownIds.has(activeTabId)) setShownIds(new Set([...shownIds, activeTabId]));
 
+  const { onContextMenu, numberMenu } = useNumberMenu();
+
   if (tabs.length === 0) return null;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <SearchBar />
-      <div className="flex-1 relative overflow-hidden">
+      <div className="flex-1 relative overflow-hidden" onContextMenu={onContextMenu}>
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           return (
@@ -80,6 +83,7 @@ export function ViewerArea() {
           );
         })}
       </div>
+      {numberMenu}
     </div>
   );
 }

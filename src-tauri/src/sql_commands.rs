@@ -20,6 +20,7 @@ use crate::csv_commands::{
     file_stamp, get_or_build_index, try_parse_entire_number, write_csv_export, CsvCache, CsvIndex,
     ExportEncoding, FileStamp,
 };
+use crate::number_trace;
 use crate::utils::catch_panic;
 use crate::xlsx_commands::{column_letters, read_sheet_cells, read_xlsx, SheetCells, XlsxCell};
 
@@ -28,7 +29,9 @@ const MAX_RESULT_ROWS: usize = 10_000;
 const MAX_RESULT_BYTES: usize = 32 * 1024 * 1024;
 /// SQLite の既定の上限 (SQLITE_MAX_COLUMN)
 const MAX_COLUMNS: usize = 2_000;
-const CANCELLED: &str = "中止しました";
+/// 数字の逆引きで、一度にメモリへ載せるセルの上限
+const MAX_TRACE_CELLS: usize = 20_000_000;
+pub(crate) const CANCELLED: &str = "中止しました";
 const ONLY_SELECT: &str = "実行できるのは SELECT だけです。ファイルは変更できません";
 
 // ─── フロントとやり取りする型 ─────────────────────────────────────────────────
@@ -120,7 +123,7 @@ pub struct SqlState {
 }
 
 impl SqlState {
-    fn with_engine<T>(
+    pub(crate) fn with_engine<T>(
         &self,
         files: &[SqlFile],
         f: impl FnOnce(&mut Engine) -> Result<T, String>,
@@ -180,7 +183,7 @@ fn quote_identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-fn sql_identifier(name: &str) -> String {
+pub(crate) fn sql_identifier(name: &str) -> String {
     let plain = !name.is_empty()
         && name.chars().all(is_plain_char)
         && !name.starts_with(|c: char| c.is_ascii_digit())
@@ -341,7 +344,23 @@ fn make_columns(names: Vec<String>, kinds: &[ColumnKind]) -> Vec<SqlColumn> {
         .collect()
 }
 
+/// 行番号 (1 始まり) を持つ SQLite の隠れた列を指す名前。同じ名前の列があると使えない
+pub(crate) fn row_id_name(columns: &[SqlColumn]) -> Option<&'static str> {
+    ["rowid", "_rowid_", "oid"]
+        .into_iter()
+        .find(|name| !columns.iter().any(|c| c.name.eq_ignore_ascii_case(name)))
+}
+
+fn with_row_id(row: usize, values: impl IntoIterator<Item = Value>) -> impl Iterator<Item = Value> {
+    std::iter::once(Value::Integer(row as i64 + 1)).chain(values)
+}
+
 // ─── 一時データベース ─────────────────────────────────────────────────────────
+
+pub(crate) struct LoadedTable {
+    pub(crate) data: number_trace::Table,
+    pub(crate) columns: Vec<SqlColumn>,
+}
 
 struct Source {
     table: SqlTable,
@@ -351,7 +370,7 @@ struct Source {
     info: Option<SqlTableInfo>,
 }
 
-struct Engine {
+pub(crate) struct Engine {
     conn: Connection,
     control: Arc<Control>,
     sources: Vec<Source>,
@@ -576,6 +595,73 @@ impl Engine {
         }
     }
 
+    pub(crate) fn table_count(&self) -> usize {
+        self.sources.len()
+    }
+
+    pub(crate) fn table(&self, index: usize) -> &SqlTable {
+        &self.sources[index].table
+    }
+
+    pub(crate) fn keep_going(&self) -> bool {
+        !self.control.cancelled()
+    }
+
+    /// 開けなかったファイル
+    pub(crate) fn take_errors(&mut self) -> Vec<SqlFileError> {
+        std::mem::take(&mut self.errors)
+    }
+
+    /// 表の中身を、列ごとの値として取り出す
+    pub(crate) fn read_table(
+        &mut self,
+        index: usize,
+        cache: &CsvCache,
+    ) -> Result<LoadedTable, String> {
+        let info = self.load(index, cache)?;
+        let name = self.sources[index].table.name.clone();
+        if info.rows.saturating_mul(info.columns.len()) > MAX_TRACE_CELLS {
+            return Err(format!("表「{name}」は大きすぎるため、調べていません"));
+        }
+        let mut columns: Vec<number_trace::Column> = info
+            .columns
+            .iter()
+            .map(|c| number_trace::Column {
+                name: c.name.clone(),
+                cells: Vec::with_capacity(info.rows),
+            })
+            .collect();
+        let error = |e: rusqlite::Error| match e.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::OperationInterrupted) => CANCELLED.to_string(),
+            _ => e.to_string(),
+        };
+        let mut statement = self
+            .conn
+            .prepare(&format!("SELECT * FROM {}", quote_identifier(&name)))
+            .map_err(error)?;
+        let mut rows = statement.query([]).map_err(error)?;
+        while let Some(row) = rows.next().map_err(error)? {
+            for (i, column) in columns.iter_mut().enumerate() {
+                column.cells.push(match row.get_ref(i).map_err(error)? {
+                    ValueRef::Integer(n) => number_trace::Cell::Number(n as f64),
+                    ValueRef::Real(n) => number_trace::Cell::Number(n),
+                    ValueRef::Text(t) => {
+                        number_trace::Cell::Text(String::from_utf8_lossy(t).into_owned())
+                    }
+                    _ => number_trace::Cell::Null,
+                });
+            }
+        }
+        Ok(LoadedTable {
+            data: number_trace::Table {
+                name,
+                rows: info.rows,
+                columns,
+            },
+            columns: info.columns,
+        })
+    }
+
     fn load_csv(&mut self, table: &str, index: &CsvIndex) -> Result<SqlTableInfo, String> {
         let width = index.headers.len();
         let mut kinds = vec![ColumnKind::default(); width];
@@ -605,6 +691,7 @@ impl Engine {
 
         let columns = make_columns(column_names(index.headers.iter().cloned()), &kinds);
         let rows = index.row_count();
+        let mut row_index = 0;
         self.insert_rows(table, &columns, |engine, insert| {
             engine.for_each_csv_row(index, |record| {
                 let row = (0..width).map(|i| match record.get(i) {
@@ -612,8 +699,9 @@ impl Engine {
                     Some(cell) if kinds[i].text => Value::Text(cell.to_string()),
                     Some(cell) => csv_number(cell).unwrap_or(Value::Null),
                 });
+                row_index += 1;
                 insert
-                    .execute(params_from_iter(row))
+                    .execute(params_from_iter(with_row_id(row_index - 1, row)))
                     .map(|_| ())
                     .map_err(|e| e.to_string())
             })
@@ -696,7 +784,7 @@ impl Engine {
                 // 書式だけが残った空の行は、件数に入れない
                 if has_value {
                     insert
-                        .execute(params_from_iter(line))
+                        .execute(params_from_iter(with_row_id(row, line)))
                         .map_err(|e| e.to_string())?;
                     inserted += 1;
                 }
@@ -726,7 +814,19 @@ impl Engine {
             .iter()
             .map(|c| format!("{}{}", quote_identifier(&c.name), declared_type(c.kind)))
             .collect();
-        let marks = vec!["?"; columns.len()].join(",");
+        // 列に無い名前で、元のファイルの行番号を rowid に入れる
+        let row_id = row_id_name(columns);
+        let names: Vec<String> = row_id
+            .iter()
+            .map(|name| name.to_string())
+            .chain(columns.iter().map(|c| quote_identifier(&c.name)))
+            .collect();
+        // rowid の別名がすべて列名に使われていたら、行番号は捨てる
+        let first = if row_id.is_some() { 1 } else { 2 };
+        let marks: Vec<String> = (first..=columns.len() + 1)
+            .map(|i| format!("?{i}"))
+            .collect();
+        let marks = marks.join(",");
         let error = |e: rusqlite::Error| e.to_string();
         self.conn
             .execute_batch(&format!(
@@ -736,7 +836,10 @@ impl Engine {
             .map_err(error)?;
         let mut insert = self
             .conn
-            .prepare(&format!("INSERT INTO {table} VALUES ({marks})"))
+            .prepare(&format!(
+                "INSERT INTO {table} ({}) VALUES ({marks})",
+                names.join(",")
+            ))
             .map_err(error)?;
         fill(self, &mut insert)?;
         self.conn.execute_batch("COMMIT").map_err(error)
@@ -808,7 +911,7 @@ impl Engine {
         }
     }
 
-    fn run(
+    pub(crate) fn run(
         &mut self,
         query: &str,
         cache: &CsvCache,

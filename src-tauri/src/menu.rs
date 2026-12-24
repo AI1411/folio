@@ -114,6 +114,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &shortcut(app, "サイドバー", "cmd+b", "CmdOrCtrl+B")?,
             &shortcut(app, "表への SQL", "cmd+shift+e", "CmdOrCtrl+Shift+E")?,
+            &shortcut(app, "数字の出どころ", "cmd+shift+l", "CmdOrCtrl+Shift+L")?,
             &separator()?,
             &shortcut(app, "拡大", "cmd++", "CmdOrCtrl+=")?,
             &shortcut(app, "縮小", "cmd+-", "CmdOrCtrl+-")?,
