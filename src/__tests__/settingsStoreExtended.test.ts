@@ -65,6 +65,7 @@ describe("parseSettings (保存された設定の検査)", () => {
       pdfSettings: { defaultViewMode: "continuous" },
       markdownSettings: { defaultView: "preview" },
       restoreSession: true,
+      markChanges: true,
       sidebarWidth: 600,
     });
     expect(parsed).not.toHaveProperty("setTheme");

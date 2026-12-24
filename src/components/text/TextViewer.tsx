@@ -8,11 +8,14 @@ import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { markTextMatches, type TextMatch } from "../../lib/textSearch";
 import { clearSearchMarks } from "../../lib/searchHighlight";
 import { keepScroll, keptScroll } from "../../lib/scrollMemory";
+import { hashUnit, markOfRow, positionsOfRows } from "../../lib/readMarks";
+import { useReadMarksStore } from "../../stores/readMarksStore";
 import { useSearchStore } from "../../stores/searchStore";
 import { showWarning } from "../../stores/toastStore";
 import { isTreePath } from "../../lib/dataTree";
 import { useTreeStore } from "../../stores/treeStore";
 import { useIsDark } from "../../hooks/useIsDark";
+import { useMarkViewport } from "../../hooks/useMarkViewport";
 import { TreeViewer } from "./TreeViewer";
 import { isJsonPath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
 
@@ -61,6 +64,25 @@ function LogLineView({ line }: { line: string }) {
       </span>
     </span>
   );
+}
+
+/** 画面に出ている行の番号。行は上から順に並んでいるので、二分探索で両端を探す */
+function linesOnScreen(body: HTMLElement): number[] {
+  const lineEls = body.querySelectorAll(".line");
+  const view = body.getBoundingClientRect();
+  const firstBelow = (y: number) => {
+    let low = 0;
+    let high = lineEls.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (lineEls[mid].getBoundingClientRect().bottom > y) high = mid;
+      else low = mid + 1;
+    }
+    return low;
+  };
+  const from = firstBelow(view.top);
+  const to = Math.min(firstBelow(view.bottom), lineEls.length);
+  return Array.from({ length: Math.max(to - from, 0) }, (_, i) => from + i);
 }
 
 function ToggleButton({
@@ -305,6 +327,49 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   }, [
     isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, truncated, filePath, searchQuery, jumpSeq,
   ]);
+
+  // ── 前回読んだ後の変化の印 ──
+  const marks = useReadMarksStore((s) => s.tabs[tabId]);
+  const units = useMemo(() => (ready ? raw.split(/\r?\n/).map(hashUnit) : null), [ready, raw]);
+  useEffect(() => {
+    if (units) void useReadMarksStore.getState().load(tabId, { path: filePath, part: "" }, { units });
+  }, [tabId, filePath, units]);
+
+  // 整形やツリーの表示には元の行が無いので、印はテキスト表示だけに付ける
+  const marksShown = marks && !pretty && !showTree && bodySrc === raw && marks.total === units?.length ? marks : null;
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    el.querySelectorAll("[data-unread]").forEach((line) => line.removeAttribute("data-unread"));
+    if (!marksShown) return;
+    el.querySelectorAll(".line").forEach((line, i) => {
+      const kind = markOfRow(marksShown, i);
+      if (kind) line.setAttribute("data-unread", kind);
+    });
+  }, [marksShown, content, lines, bodyKey]);
+
+  const [revealing, setRevealing] = useState<{ line: number } | null>(null);
+  useEffect(() => {
+    if (!revealing || pretty || showTree) return;
+    const lineEls = bodyRef.current?.querySelectorAll(".line");
+    lineEls?.[Math.min(revealing.line, lineEls.length - 1)]?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [revealing, pretty, showTree]);
+
+  useMarkViewport(
+    tabId,
+    marks
+      ? {
+          visible: () =>
+            marksShown && bodyRef.current ? positionsOfRows(marksShown, linesOnScreen(bodyRef.current)) : [],
+          idOf: (position) => units?.[position],
+          reveal: (position) => {
+            setPretty(false);
+            if (showTree) useTreeStore.getState().setShown(tabId, false);
+            setRevealing({ line: position });
+          },
+        }
+      : null
+  );
 
   if (state.status === "loading") {
     return (

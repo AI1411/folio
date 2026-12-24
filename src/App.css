@@ -53,6 +53,7 @@ body {
   --danger: #f87171;
   --warn: #fbbf24;
   --info: #60a5fa;
+  --unread: #34d399;
   --badge-ink: 100%;
 }
 
@@ -80,6 +81,7 @@ body {
   --danger: #f87171;
   --warn: #fbbf24;
   --info: #60a5fa;
+  --unread: #34d399;
   --badge-ink: 100%;
 }
 
@@ -107,6 +109,7 @@ body {
   --danger: #b91c1c;
   --warn: #92400e;
   --info: #1d4ed8;
+  --unread: #059669;
   --badge-ink: 45%;
 }
 
@@ -135,7 +138,8 @@ body {
     --danger: #b91c1c;
     --warn: #92400e;
     --info: #1d4ed8;
-    --badge-ink: 45%;
+    --unread: #059669;
+  --badge-ink: 45%;
   }
 }
 
@@ -387,3 +391,74 @@ mark[data-current] { background-color: #f59e0b; }
 .tree-row [data-kind="number"] { color: var(--tree-number); }
 .tree-row [data-kind="boolean"], .tree-row [data-kind="null"] { color: var(--tree-constant); }
 .tree-row [data-kind="alias"] { color: var(--text-primary); font-style: italic; }
+
+/* ─── 前回読んだ後の変化の印 ───
+   増えたか書き換わった所は左に線、行が消えた所は境目に点線を出す。読み終えると薄れて消える */
+.text-viewer .line,
+.source-unread > div,
+.table-row-marks,
+.table-row-marks > :first-child {
+  transition: background-color 0.6s, box-shadow 0.6s;
+}
+.text-viewer .line[data-unread="changed"],
+.source-unread > [data-unread="changed"] {
+  background-color: color-mix(in srgb, var(--unread) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--unread);
+}
+.table-row-marks[data-unread="changed"] {
+  background-color: color-mix(in srgb, var(--unread) 12%, var(--viewer-bg)) !important;
+}
+.table-row-marks[data-unread="changed"] > :first-child { box-shadow: inset 3px 0 0 var(--unread); }
+
+/* 入力欄の文字に線が重ならないよう、余白に出す */
+.source-unread > [data-unread="changed"] { box-shadow: -4px 0 0 var(--unread); }
+
+.markdown-body [data-lines] { position: relative; }
+.markdown-body [data-unread]::before,
+.markdown-body tr[data-unread="changed"] > :first-child::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.markdown-body [data-unread="changed"]::before,
+.markdown-body tr[data-unread="changed"] > :first-child::before {
+  top: 0;
+  bottom: 0;
+  left: -14px;
+  border-left: 3px solid var(--unread);
+}
+.markdown-body li[data-unread="changed"]::before { left: -2em; }
+/* 表の行に ::before を付けると、セルが 1 つ増えて列がずれる */
+.markdown-body tr[data-unread]::before { content: none; }
+.markdown-body tr[data-unread="changed"] > :first-child { position: relative; }
+.markdown-body tr[data-unread="removed"] > * { border-top: 2px dashed var(--danger); }
+.markdown-body tr[data-unread="removed-after"] > * { border-bottom: 2px dashed var(--danger); }
+/* 横にスクロールするので、枠の外の ::before は見えない */
+.markdown-body pre[data-unread="changed"] {
+  box-shadow: -11px 0 0 var(--viewer-bg), -14px 0 0 var(--unread);
+}
+.markdown-body pre[data-unread]::before { content: none; }
+.markdown-body pre[data-unread^="removed"] { border-top: 2px dashed var(--danger); }
+
+.text-viewer .line[data-unread^="removed"],
+.source-unread > [data-unread^="removed"],
+.table-row-marks[data-unread^="removed"] > :first-child {
+  background-image: repeating-linear-gradient(90deg, var(--danger) 0 6px, transparent 6px 10px);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+}
+.text-viewer .line[data-unread="removed-after"],
+.source-unread > [data-unread="removed-after"],
+.table-row-marks[data-unread="removed-after"] > :first-child {
+  background-position: bottom;
+}
+.markdown-body [data-unread^="removed"]::before {
+  left: 0;
+  right: 0;
+  top: -0.4em;
+  border-top: 2px dashed var(--danger);
+}
+.markdown-body [data-unread="removed-after"]::before {
+  top: auto;
+  bottom: -0.4em;
+}

@@ -2,6 +2,7 @@ import React, { useRef, useCallback, useEffect, useLayoutEffect, useMemo, useSta
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { SortState, SelectedCell } from "../../stores/csvStore";
 import type { FilterCondition, ScrollPosition } from "../../types";
+import type { MarkKind } from "../../lib/readMarks";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { toTsv } from "../../lib/cellCopy";
 import { copyText } from "../../lib/clipboard";
@@ -54,6 +55,14 @@ interface VirtualTableProps {
   initialScroll?: ScrollPosition | null;
   /** スクロールが止まったときと、表が画面から外れるときに、スクロール位置を渡す */
   onScrollKeep?: (position: ScrollPosition) => void;
+  /** 前回読んだ後の変化の印。index は表示順の行 */
+  unreadOfRow?: (index: number) => MarkKind | null;
+  /** 見出しの行の印 */
+  headerUnread?: MarkKind | null;
+  /** 固定行の印 */
+  unreadOfFrozen?: (index: number) => MarkKind | null;
+  /** 全体が画面に出ている行の範囲 (終わりは含まない) を返す関数を受け取る */
+  visibleRowsRef?: React.MutableRefObject<(() => [number, number]) | null>;
 }
 
 function isCellSelected(
@@ -98,6 +107,10 @@ export function VirtualTable({
   scrollToRowRef,
   initialScroll,
   onScrollKeep,
+  unreadOfRow,
+  headerUnread,
+  unreadOfFrozen,
+  visibleRowsRef,
 }: VirtualTableProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const scale = useZoomScale();
@@ -222,6 +235,17 @@ export function VirtualTable({
       if (col !== undefined && col >= pinned) colVirtualizer.scrollToIndex(col, { align: "center" });
     };
   }, [rowVirtualizer, colVirtualizer, pinned, scrollToRowRef]);
+
+  const fixedHeight = rowHeight * (1 + (frozenRows?.length ?? 0));
+  useEffect(() => {
+    if (!visibleRowsRef) return;
+    visibleRowsRef.current = () => {
+      const el = parentRef.current;
+      if (!el) return [0, 0];
+      const to = Math.floor((el.scrollTop + el.clientHeight - fixedHeight) / rowHeight);
+      return [Math.ceil(el.scrollTop / rowHeight), Math.min(to, virtualCount)];
+    };
+  }, [visibleRowsRef, rowHeight, fixedHeight, virtualCount]);
 
   const visibleCols = colVirtualizer
     .getVirtualItems()
@@ -376,7 +400,8 @@ export function VirtualTable({
     >
       {/* Sticky header */}
       <div
-        className="sticky top-0 z-10 flex border-b"
+        className="table-row-marks sticky top-0 z-10 flex border-b"
+        data-unread={headerUnread ?? undefined}
         style={{
           minWidth: totalColWidth,
           backgroundColor: "var(--tabbar-bg)",
@@ -492,7 +517,8 @@ export function VirtualTable({
       {frozenRows?.map((frozenRow, frozenIdx) => (
         <div
           key={`frozen-${frozenIdx}`}
-          className="flex sticky z-[5]"
+          className="table-row-marks flex sticky z-[5]"
+          data-unread={unreadOfFrozen?.(frozenIdx) ?? undefined}
           style={{
             top: rowHeight * (frozenIdx + 1),
             height: rowHeight,
@@ -547,7 +573,8 @@ export function VirtualTable({
           return (
             <div
               key={virtualRow.key}
-              className="flex absolute top-0 left-0 w-full"
+              className="table-row-marks flex absolute top-0 left-0 w-full"
+              data-unread={unreadOfRow?.(virtualRow.index) ?? undefined}
               style={{
                 height: rowHeight,
                 transform: `translateY(${virtualRow.start}px)`,

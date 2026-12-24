@@ -47,6 +47,8 @@ icu_locale_core = "~2.2"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "hooks"] }
 # ファイル名の濁点が分かれている (NFD) と、SQL に打ち込んだ表の名前と一致しないため揃える
 icu_normalizer = "~2.2"
+# 前回読んだ版との比較。数十万行の表でも待たせない
+imara-diff = { version = "0.2", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 base64 = "0.22"
