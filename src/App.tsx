@@ -42,6 +42,10 @@ import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
 import { SqlPanel } from "./components/sql/SqlPanel";
+import { TracePanel } from "./components/trace/TracePanel";
+import { traceFrom } from "./components/trace/NumberMenu";
+import { pickSelectedNumber } from "./lib/pickNumber";
+import { useNumberTraceStore } from "./stores/numberTraceStore";
 import { isTableTab, useSqlStore } from "./stores/sqlStore";
 import { useTraceStore } from "./stores/traceStore";
 import { useImageStore } from "./stores/imageStore";
@@ -141,8 +145,13 @@ async function openFileWithDialog() {
 
 function toggleSqlPanel() {
   const { isOpen, open, close } = useSqlStore.getState();
-  if (isOpen) close();
-  else open();
+  if (isOpen) {
+    close();
+    return;
+  }
+  // 逆引きのパネルとは同じ場所に出すので、入れ替える
+  if (useNumberTraceStore.getState().picked) useNumberTraceStore.getState().close();
+  open();
 }
 
 const { setOpen: setSidebarOpen, toggle: toggleSidebar } = useSidebarStore.getState();
@@ -157,6 +166,7 @@ function App() {
   const [reloadQueue, setReloadQueue] = useState<PendingReload[]>([]);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const sqlOpen = useSqlStore((state) => state.isOpen);
+  const tracing = useNumberTraceStore((state) => state.picked !== null);
   const hasTable = useTabStore((state) => state.tabs.some(isTableTab));
   const batchOpen = useImageStore((state) => state.batchPaths !== null);
   const openTabIds = useTabStore((state) => state.tabs.map((t) => t.id).join("\n"));
@@ -355,6 +365,7 @@ function App() {
       setSearchFocusSeq((n) => n + 1);
     },
     "cmd+shift+e": toggleSqlPanel,
+    "cmd+shift+l": () => traceFrom(pickSelectedNumber()),
     "cmd+g": () => {
       const { isOpen, nextMatch } = useSearchStore.getState();
       if (isOpen) nextMatch();
@@ -485,6 +496,7 @@ function App() {
             />
           )}
           {sqlOpen && <SqlPanel />}
+          {tracing && <TracePanel />}
         </main>
       </div>
       {pendingReload && (

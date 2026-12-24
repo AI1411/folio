@@ -9,12 +9,14 @@ pub mod image_commands;
 mod image_engine;
 pub mod markdown_commands;
 mod menu;
+mod number_trace;
 pub mod pdf_commands;
 pub mod persistence_commands;
 pub mod read_marks_commands;
 pub mod search_commands;
 pub mod sql_commands;
 pub mod text_commands;
+pub mod trace_commands;
 pub mod utils;
 pub mod xlsx_commands;
 
@@ -253,6 +255,7 @@ pub fn run() {
             sql_commands::run_sql,
             sql_commands::export_sql,
             sql_commands::cancel_sql,
+            trace_commands::trace_number,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,
             xlsx_commands::export_xlsx_sheet_as_csv,
@@ -384,6 +387,7 @@ mod tests {
             ("search_commands.rs", include_str!("search_commands.rs")),
             ("xlsx_commands.rs", include_str!("xlsx_commands.rs")),
             ("sql_commands.rs", include_str!("sql_commands.rs")),
+            ("trace_commands.rs", include_str!("trace_commands.rs")),
             (
                 "persistence_commands.rs",
                 include_str!("persistence_commands.rs"),

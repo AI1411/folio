@@ -357,3 +357,36 @@ export interface SqlResult {
   truncated: boolean;
   elapsed_ms: number;
 }
+
+// ─── 数字の逆引き (Rust の trace_commands.rs に対応) ──────────────────────────
+
+export interface TraceCondition {
+  column: string;
+  value: string;
+  /** 選んだ数字の前後の文に出てくる */
+  mentioned: boolean;
+}
+
+export interface TraceCandidate {
+  table: string;
+  path: string;
+  sheet: string | null;
+  /** 合計した列。件数なら null */
+  sum_column: string | null;
+  conditions: TraceCondition[];
+  value: number;
+  rows: number;
+  rounding: "exact" | "nearest" | "down" | "up";
+  sql: string;
+  rows_sql: string;
+  /** rows_sql の最初の列が、元の行番号 (1 始まり) か */
+  has_row_number: boolean;
+}
+
+export interface TraceResult {
+  /** 最初の候補が、偶然の一致とは考えにくい */
+  likely: boolean;
+  candidates: TraceCandidate[];
+  /** 調べられなかったファイルや表 */
+  errors: { path: string; message: string }[];
+}

@@ -15,16 +15,31 @@ const NULL_STYLE: React.CSSProperties = { color: "var(--text-secondary)", fontSt
 const NO_STYLE: React.CSSProperties = {};
 
 /** 問い合わせの結果。見出しのクリックで、表示している行の中だけを並べ替える */
-export function SqlResultTable({ result }: { result: SqlResult }) {
+export function SqlResultTable({ result, rowNumbers, onRowDoubleClick }: {
+  result: SqlResult;
+  /** result.rows の各行の、元のファイルでの行番号 */
+  rowNumbers?: number[];
+  /** 並べ替える前の、result.rows での番号を渡す */
+  onRowDoubleClick?: (row: number) => void;
+}) {
   const [sort, setSort] = useState<SqlSort | null>(null);
   const [columnWidths, setColumnWidths] = useState<Record<number, number>>({});
   const [selection, setSelection] = useState<{ anchor: SelectedCell; focus: SelectedCell } | null>(null);
 
-  const rows = useMemo(() => {
-    if (!sort) return result.rows;
-    const { columnIndex: i, direction } = sort;
-    return [...result.rows].sort((a, b) => compareForSort(a[i] ?? "", b[i] ?? "", direction));
+  /** 表示している順に並べた、result.rows での番号 */
+  const order = useMemo(() => {
+    const indexes = result.rows.map((_, i) => i);
+    if (!sort) return indexes;
+    const { columnIndex: c, direction } = sort;
+    return indexes.sort((a, b) => compareForSort(result.rows[a][c] ?? "", result.rows[b][c] ?? "", direction));
   }, [result.rows, sort]);
+  const rows = useMemo(() => order.map((i) => result.rows[i]), [order, result.rows]);
+  const shownNumbers = useMemo(() => rowNumbers && order.map((i) => rowNumbers[i]), [order, rowNumbers]);
+
+  const handleDoubleClick = (e: React.MouseEvent) => {
+    const row = (e.target as Element).closest<HTMLElement>("[data-row-index]")?.dataset.rowIndex;
+    if (row !== undefined) onRowDoubleClick?.(order[Number(row)]);
+  };
   const displayRows = useMemo(() => rows.map((r) => r.map((cell) => cell ?? "NULL")), [rows]);
 
   const handleSort = (columnIndex: number) => {
@@ -52,10 +67,11 @@ export function SqlResultTable({ result }: { result: SqlResult }) {
   });
 
   return (
-    <>
+    <div className="flex-1 min-h-0 flex flex-col" onDoubleClick={onRowDoubleClick && handleDoubleClick}>
       <VirtualTable
         headers={result.columns}
         rows={displayRows}
+        rowNumbers={shownNumbers}
         totalRows={displayRows.length}
         columnWidths={columnWidths}
         sort={sort}
@@ -76,6 +92,6 @@ export function SqlResultTable({ result }: { result: SqlResult }) {
         onRowContextMenu={onRowContextMenu}
       />
       {rowCopyMenu}
-    </>
+    </div>
   );
 }

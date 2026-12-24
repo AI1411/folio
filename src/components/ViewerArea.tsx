@@ -7,6 +7,7 @@ import { XlsxViewer } from "./xlsx/XlsxViewer";
 import { ImageViewer } from "./image/ImageViewer";
 import { TextViewer } from "./text/TextViewer";
 import { SearchBar } from "./SearchBar";
+import { useNumberMenu } from "./trace/NumberMenu";
 import { UnreadBar } from "./UnreadBar";
 import { TraceBar } from "./TraceBar";
 import { useTraceView } from "../hooks/useTraceView";
@@ -59,6 +60,7 @@ export function ViewerArea() {
   const [shownIds, setShownIds] = useState<ReadonlySet<string>>(new Set());
   if (activeTabId && !shownIds.has(activeTabId)) setShownIds(new Set([...shownIds, activeTabId]));
 
+  const { onContextMenu, numberMenu } = useNumberMenu();
   const areaRef = useRef<HTMLDivElement>(null);
   const traceClickedValue = useTraceView(areaRef);
 
@@ -67,7 +69,12 @@ export function ViewerArea() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <SearchBar />
-      <div ref={areaRef} className="flex-1 relative overflow-hidden" onClick={traceClickedValue}>
+      <div
+        ref={areaRef}
+        className="flex-1 relative overflow-hidden"
+        onClick={traceClickedValue}
+        onContextMenu={onContextMenu}
+      >
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           return (
@@ -88,6 +95,7 @@ export function ViewerArea() {
           );
         })}
       </div>
+      {numberMenu}
       <TraceBar />
     </div>
   );
