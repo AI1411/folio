@@ -8,7 +8,7 @@ import { openFile } from "../../lib/fileCommands";
 import { useSearchStore } from "../../stores/searchStore";
 import { useTabStore, useRecentFilesStore, showError } from "../../stores";
 import type { RecentFile } from "../../stores";
-import { highlightTextNodes, clearSearchMarks, applyMarkStyles } from "../../lib/searchHighlight";
+import { buildRegex, highlightTextNodes, clearSearchMarks, applyMarkStyles } from "../../lib/searchHighlight";
 import { findMarkForLine, jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { markOfRow, positionsOfRows } from "../../lib/readMarks";
 import { adoptLineMarkers, blocksByLine, isLineOnScreen } from "../../lib/unreadBlocks";
@@ -363,7 +363,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
       : 0;
     const place = jumpPlace(filePath, "line");
     if (place) {
-      const found = findMarkForLine(marks, el, source, place.line, searchQuery, options);
+      const found = findMarkForLine(marks, el, source, place.line, buildRegex(searchQuery, options));
       index = Math.max(found, 0);
       // 数式や図の描画が済むまでは、見つからなくても確定しない
       if (found < 0 && postProcessKey > 0) {
@@ -392,6 +392,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     >
       <div
         ref={innerRef}
+        data-trace="text"
         className="markdown-body max-w-4xl mx-auto px-8 py-6"
         dangerouslySetInnerHTML={content}
       />

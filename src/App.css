@@ -276,6 +276,54 @@ body {
   max-width: 100%;
 }
 
+/* 追っている値 (要素を足さずに CSS Custom Highlight で塗る) */
+:root {
+  --trace: #2dd4bf;
+}
+[data-theme="light"] {
+  --trace: #0f766e;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) {
+    --trace: #0f766e;
+  }
+}
+::highlight(folio-trace) {
+  background-color: rgba(20, 184, 166, 0.35);
+}
+::highlight(folio-trace-current) {
+  background-color: rgba(20, 184, 166, 0.75);
+}
+/* 選択中の背景色を残したまま重ねる */
+[data-folio-trace] {
+  background-image: linear-gradient(rgba(20, 184, 166, 0.35), rgba(20, 184, 166, 0.35));
+}
+[data-folio-trace-current] {
+  background-image: linear-gradient(rgba(20, 184, 166, 0.7), rgba(20, 184, 166, 0.7));
+}
+.trace-value {
+  padding: 0 6px;
+  border-radius: 3px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  background-color: rgba(20, 184, 166, 0.35);
+}
+.trace-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.714rem;
+  line-height: 1.5;
+  color: var(--viewer-bg);
+  background-color: var(--trace);
+}
+mark[data-trace-match] {
+  color: transparent;
+  background-color: rgba(20, 184, 166, 0.35);
+  border-radius: 2px;
+}
+mark[data-trace-match][data-current] {
+  background-color: rgba(20, 184, 166, 0.75);
+}
+
 /* 検索ハイライト */
 mark[data-search-match] {
   background-color: #fef08a;

@@ -302,6 +302,7 @@ export function PdfCanvas({
       {/* テキストレイヤー（選択対応） */}
       <div
         ref={textLayerRef}
+        data-trace="text"
         className="textLayer absolute top-0 left-0 overflow-hidden"
         style={{ pointerEvents: isRendering ? "none" : "auto" }}
       />

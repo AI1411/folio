@@ -29,6 +29,8 @@ interface SettingsState {
   restoreSession: boolean;
   /** 前回読んだ後に変わった場所に印を付ける */
   markChanges: boolean;
+  /** ID などを押したときに、開いているファイルの同じ値を光らせる */
+  traceOnClick: boolean;
   /** 利用者がドラッグで決めたサイドバーの幅 (px)。null なら表示中の内容に合わせた既定の幅 */
   sidebarWidth: number | null;
   setTheme: (theme: Theme) => void;
@@ -42,6 +44,7 @@ interface SettingsState {
   setMarkdownSettings: (s: Partial<MarkdownSettings>) => void;
   setRestoreSession: (restoreSession: boolean) => void;
   setMarkChanges: (markChanges: boolean) => void;
+  setTraceOnClick: (traceOnClick: boolean) => void;
   setSidebarWidth: (width: number | null) => void;
   loadFromDisk: () => Promise<void>;
   saveToDisk: () => Promise<void>;
@@ -64,6 +67,7 @@ interface PersistedSettings {
   markdownSettings: MarkdownSettings;
   restoreSession: boolean;
   markChanges: boolean;
+  traceOnClick: boolean;
   sidebarWidth: number | null;
 }
 
@@ -79,6 +83,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   markdownSettings: { defaultView: "preview" },
   restoreSession: true,
   markChanges: true,
+  traceOnClick: true,
   sidebarWidth: null,
 };
 
@@ -127,6 +132,7 @@ export function parseSettings(value: unknown): PersistedSettings {
     },
     restoreSession: typeof s.restoreSession === "boolean" ? s.restoreSession : DEFAULT_SETTINGS.restoreSession,
     markChanges: typeof s.markChanges === "boolean" ? s.markChanges : DEFAULT_SETTINGS.markChanges,
+    traceOnClick: typeof s.traceOnClick === "boolean" ? s.traceOnClick : DEFAULT_SETTINGS.traceOnClick,
     sidebarWidth:
       typeof s.sidebarWidth === "number" && Number.isFinite(s.sidebarWidth) ? clampSidebar(s.sidebarWidth) : null,
   };
@@ -192,6 +198,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
   },
 
+  setTraceOnClick: (traceOnClick) => {
+    set({ traceOnClick });
+    get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
+  },
+
   setSidebarWidth: (width) => {
     set({ sidebarWidth: width === null ? null : clampSidebar(width) });
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
@@ -223,6 +234,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       markdownSettings: s.markdownSettings,
       restoreSession: s.restoreSession,
       markChanges: s.markChanges,
+      traceOnClick: s.traceOnClick,
       sidebarWidth: s.sidebarWidth,
     };
     await invoke("save_app_data", {

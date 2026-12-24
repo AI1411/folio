@@ -89,6 +89,7 @@ export function SettingsDialog({ onClose }: Props) {
     markdownSettings, setMarkdownSettings,
     restoreSession, setRestoreSession,
     markChanges,
+    traceOnClick, setTraceOnClick,
   } = useSettingsStore();
 
   // フォーカス初期化
@@ -226,6 +227,15 @@ export function SettingsDialog({ onClose }: Props) {
                         .setEnabled(e.target.checked)
                         .catch((err) => showError(`印の記録を消せませんでした: ${errorMessage(err)}`));
                     }}
+                    style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+                  />
+                </SettingRow>
+                <SettingRow label="ID を押すと、開いているファイルの同じ値を光らせる">
+                  <input
+                    type="checkbox"
+                    aria-label="ID を押すと、開いているファイルの同じ値を光らせる"
+                    checked={traceOnClick}
+                    onChange={(e) => setTraceOnClick(e.target.checked)}
                     style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
                   />
                 </SettingRow>

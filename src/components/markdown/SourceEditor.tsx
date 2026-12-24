@@ -3,6 +3,8 @@ import { markOfRow, positionsOfRows, type MarkKind } from "../../lib/readMarks";
 import { isLineOnScreen } from "../../lib/unreadBlocks";
 import { useMarkViewport } from "../../hooks/useMarkViewport";
 import type { MarkdownMarks } from "./markdownMarks";
+import { valueRegex } from "../../lib/traceValue";
+import { currentPlace, useTraceStore } from "../../stores/traceStore";
 
 export interface TextRange {
   start: number;
@@ -10,6 +12,8 @@ export interface TextRange {
 }
 
 interface SourceEditorProps {
+  /** 同じ値を追って移ってきたときに、その行へ動かす。省略すると動かさない */
+  tabId?: string;
   content: string;
   onChange: (content: string) => void;
   containerRef?: React.RefObject<HTMLTextAreaElement | null>;
@@ -32,11 +36,13 @@ function MatchLayer({
   matches,
   current,
   layerRef,
+  kind,
 }: {
   content: string;
   matches: TextRange[];
   current: number;
   layerRef: React.RefObject<HTMLDivElement | null>;
+  kind: "search" | "trace";
 }) {
   const parts: React.ReactNode[] = [];
   let end = 0;
@@ -45,7 +51,8 @@ function MatchLayer({
     parts.push(
       <mark
         key={m.start}
-        data-search-match="true"
+        data-search-match={kind === "search" || undefined}
+        data-trace-match={kind === "trace" || undefined}
         data-current={i === current || undefined}
         style={{ color: "transparent", padding: 0 }}
       >
@@ -59,7 +66,7 @@ function MatchLayer({
     <div
       ref={layerRef}
       aria-hidden
-      data-testid="source-matches"
+      data-testid={`source-${kind === "search" ? "matches" : "traces"}`}
       className={`${TEXT_CLASS} absolute inset-0 overflow-hidden whitespace-pre-wrap break-words pointer-events-none`}
       style={{ color: "transparent" }}
     >
@@ -116,6 +123,7 @@ function UnreadLayer({
 }
 
 export function SourceEditor({
+  tabId,
   content,
   onChange,
   containerRef,
@@ -130,10 +138,27 @@ export function SourceEditor({
   const unreadRef = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => matches ?? [], [matches]);
 
+  const traceLayerRef = useRef<HTMLDivElement>(null);
+  const scrolledTraceRef = useRef(0);
+  const traceValue = useTraceStore((s) => s.value);
+  const traceSeq = useTraceStore((s) => s.jumpSeq);
+  const tracePlace = useTraceStore((s) => (tabId ? currentPlace(s, tabId) : null));
+  const traces = useMemo((): TextRange[] => {
+    if (traceValue === null) return [];
+    return Array.from(content.matchAll(valueRegex(traceValue)), (m) => ({
+      start: m.index,
+      end: m.index + traceValue.length,
+    }));
+  }, [content, traceValue]);
+  const currentTrace = useMemo(() => {
+    if (tracePlace?.kind !== "line") return -1;
+    return traces.findIndex((t) => content.slice(0, t.start).split("\n").length - 1 === tracePlace.line);
+  }, [content, traces, tracePlace]);
+
   const syncLayer = () => {
     const el = textRef.current;
     if (!el) return;
-    for (const layer of [layerRef.current, unreadRef.current]) {
+    for (const layer of [layerRef.current, unreadRef.current, traceLayerRef.current]) {
       if (!layer) continue;
       // スクロールバーの分だけ狭くなる幅も合わせないと、折り返しの位置がずれる
       layer.style.width = `${el.clientWidth}px`;
@@ -178,11 +203,23 @@ export function SourceEditor({
       : null
   );
 
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    const mark = traceLayerRef.current?.querySelector<HTMLElement>("[data-current]");
+    // 編集で一致の位置が変わっても、引き戻さない
+    if (!el || !mark || scrolledTraceRef.current === traceSeq) return;
+    scrolledTraceRef.current = traceSeq;
+    el.scrollTop = mark.offsetTop - el.clientHeight / 2;
+  }, [traceSeq, currentTrace, textRef]);
+
   return (
     <div className="relative w-full h-full" style={{ backgroundColor: "var(--viewer-bg)" }}>
       {marks && <UnreadLayer content={content} marks={marks} layerRef={unreadRef} />}
+      {traces.length > 0 && (
+        <MatchLayer content={content} matches={traces} current={currentTrace} layerRef={traceLayerRef} kind="trace" />
+      )}
       {shown.length > 0 && (
-        <MatchLayer content={content} matches={shown} current={currentMatch} layerRef={layerRef} />
+        <MatchLayer content={content} matches={shown} current={currentMatch} layerRef={layerRef} kind="search" />
       )}
       <textarea
         ref={textRef}

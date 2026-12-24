@@ -3,11 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCsvStore } from "../../stores/csvStore";
 import { useReadMarksStore } from "../../stores/readMarksStore";
 import { useSearchStore } from "../../stores/searchStore";
-import { showError, showWarning } from "../../stores/toastStore";
+import { showError, showInfo, showWarning } from "../../stores/toastStore";
 import { csvDelimiter } from "../../lib/csvDelimiter";
 import { csvCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import type { CellMatch } from "../../stores/searchStore";
+import { currentPlace, useTraceStore } from "../../stores/traceStore";
 import { exportCsv } from "../../lib/exportCsv";
 import { useSettingsStore, ZOOM_DEFAULT } from "../../stores/settingsStore";
 import { VirtualTable, rowHeightAt } from "./VirtualTable";
@@ -588,6 +589,32 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
     skipMatchScrollRef.current = false;
     if (!skip) scrollToRowRef.current?.(match.row, match.col);
   }, [isActive, currentMatchIndex, cellMatches]);
+
+  // 同じ値を追って移ってきたら、そのセルを選んで見える位置へ動かす。
+  // まだ読み込んでいない行でも、選ぶと全行が読み込まれる
+  const traceSeq = useTraceStore((s) => s.jumpSeq);
+  const readyForTrace = Boolean(tabState?.data) && !tabState?.isLoading && !tabState?.isSorting && !tabState?.isFiltering;
+  useEffect(() => {
+    const trace = useTraceStore.getState();
+    if (!isActive || !readyForTrace || !trace.jumping) return;
+    const place = currentPlace(trace, tabId);
+    if (place?.kind !== "cell") return;
+    trace.finishJump();
+    const tab = useCsvStore.getState().tabs[tabId];
+    const sourceRows = tab.sortedRows ? tab.sortedSourceRows : tab.filteredRows ? tab.filteredSourceRows : null;
+    if (place.row === null) {
+      scrollToRowRef.current?.(0, place.col);
+      return;
+    }
+    const row = sourceRows ? sourceRows.indexOf(place.row) : place.row;
+    if (row < 0) {
+      showInfo("絞り込みで隠れている行です。絞り込みを解除すると表示できます");
+      return;
+    }
+    const cell = { row, col: place.col };
+    useCsvStore.getState().setSelection(tabId, cell, cell);
+    scrollToRowRef.current?.(row, place.col);
+  }, [isActive, readyForTrace, traceSeq, tabId]);
 
   const cellMatchSet = useMemo(() => {
     const set = new Set<string>();

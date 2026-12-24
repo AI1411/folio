@@ -321,6 +321,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount =
 
         {viewMode === "source" && (
           <SourceEditor
+            tabId={tabId}
             content={editValue}
             onChange={handleContentChange}
             containerRef={sourceRef}
