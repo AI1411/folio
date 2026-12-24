@@ -45,7 +45,7 @@ import { SqlPanel } from "./components/sql/SqlPanel";
 import { TracePanel } from "./components/trace/TracePanel";
 import { traceFrom } from "./components/trace/NumberMenu";
 import { pickSelectedNumber } from "./lib/pickNumber";
-import { useTraceStore } from "./stores/traceStore";
+import { useNumberTraceStore } from "./stores/numberTraceStore";
 import { isTableTab, useSqlStore } from "./stores/sqlStore";
 import { useImageStore } from "./stores/imageStore";
 import "./App.css";
@@ -149,7 +149,7 @@ function toggleSqlPanel() {
     return;
   }
   // 逆引きのパネルとは同じ場所に出すので、入れ替える
-  if (useTraceStore.getState().picked) useTraceStore.getState().close();
+  if (useNumberTraceStore.getState().picked) useNumberTraceStore.getState().close();
   open();
 }
 
@@ -165,7 +165,7 @@ function App() {
   const [reloadQueue, setReloadQueue] = useState<PendingReload[]>([]);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const sqlOpen = useSqlStore((state) => state.isOpen);
-  const tracing = useTraceStore((state) => state.picked !== null);
+  const tracing = useNumberTraceStore((state) => state.picked !== null);
   const hasTable = useTabStore((state) => state.tabs.some(isTableTab));
   const batchOpen = useImageStore((state) => state.batchPaths !== null);
   const openTabIds = useTabStore((state) => state.tabs.map((t) => t.id).join("\n"));

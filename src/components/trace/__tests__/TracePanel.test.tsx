@@ -7,7 +7,7 @@ import { useSearchStore } from "../../../stores/searchStore";
 import { useSqlStore } from "../../../stores/sqlStore";
 import { useTabStore } from "../../../stores/tabStore";
 import { useToastStore } from "../../../stores/toastStore";
-import { useTraceStore } from "../../../stores/traceStore";
+import { useNumberTraceStore } from "../../../stores/numberTraceStore";
 import type { TraceCandidate } from "../../../types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -45,8 +45,8 @@ beforeEach(() => {
     }
     if (command === "sql_tables") return { tables: [], errors: [] };
   });
-  for (const store of [useTraceStore, useSqlStore, useSearchStore, useToastStore]) {
-    (store as typeof useTraceStore).setState((store as typeof useTraceStore).getInitialState(), true);
+  for (const store of [useNumberTraceStore, useSqlStore, useSearchStore, useToastStore]) {
+    (store as typeof useNumberTraceStore).setState((store as typeof useNumberTraceStore).getInitialState(), true);
   }
   useTabStore.setState({
     tabs: [
@@ -93,7 +93,7 @@ describe("TracePanel", () => {
     render(<TracePanel />);
     await act(async () => traceFrom(picked));
     await act(async () => { fireEvent.click(screen.getByText("SQL で開く")); });
-    expect(useTraceStore.getState().picked).toBeNull();
+    expect(useNumberTraceStore.getState().picked).toBeNull();
     expect(useSqlStore.getState()).toMatchObject({ isOpen: true, query: "SELECT SUM(金額)" });
   });
 

@@ -1,7 +1,7 @@
 import { useSearchStore } from "../../stores/searchStore";
 import { useSqlStore } from "../../stores/sqlStore";
 import { useTabStore } from "../../stores/tabStore";
-import { useTraceStore } from "../../stores/traceStore";
+import { useNumberTraceStore } from "../../stores/numberTraceStore";
 import type { TraceCandidate } from "../../types";
 import { SqlResultTable } from "../sql/SqlResultTable";
 
@@ -87,8 +87,8 @@ export function jumpTarget(
 
 /** 選んだ数字の元になった集計の候補と、その行。画面の下に出る */
 export function TracePanel() {
-  const { picked, busy, error, result, selected, rows } = useTraceStore();
-  const { select, openInSql, close } = useTraceStore.getState();
+  const { picked, busy, error, result, selected, rows } = useNumberTraceStore();
+  const { select, openInSql, close } = useNumberTraceStore.getState();
   const height = useSqlStore((s) => s.height);
 
   if (!picked) return null;

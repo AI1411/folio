@@ -4,7 +4,7 @@ import { pickNumberAt, pickSelectedNumber, type PickedNumber } from "../../lib/p
 import { isTableTab } from "../../stores/sqlStore";
 import { useTabStore } from "../../stores/tabStore";
 import { showError, showInfo } from "../../stores/toastStore";
-import { useTraceStore } from "../../stores/traceStore";
+import { useNumberTraceStore } from "../../stores/numberTraceStore";
 import { ContextMenu } from "../ContextMenu";
 
 /** 数字の出どころを探す。表を開いていなければ、その旨を知らせる */
@@ -14,7 +14,7 @@ export function traceFrom(picked: PickedNumber | null): void {
   } else if (!useTabStore.getState().tabs.some(isTableTab)) {
     showInfo("元のデータの CSV か Excel も開いてください。開いている表の中から探します");
   } else {
-    void useTraceStore.getState().start(picked);
+    void useNumberTraceStore.getState().start(picked);
   }
 }
 

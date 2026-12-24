@@ -26,7 +26,7 @@ interface TraceState {
   close: () => void;
 }
 
-export const useTraceStore = create<TraceState>((set, get) => {
+export const useNumberTraceStore = create<TraceState>((set, get) => {
   // 別の数字や候補を選んだ後に届いた、古い結果を捨てるための番号
   let traceSeq = 0;
   let rowsSeq = 0;
