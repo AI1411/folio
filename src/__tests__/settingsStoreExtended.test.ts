@@ -66,6 +66,7 @@ describe("parseSettings (保存された設定の検査)", () => {
       pdfSettings: { defaultViewMode: "continuous" },
       markdownSettings: { defaultView: "preview" },
       restoreSession: true,
+      markChanges: true,
       traceOnClick: true,
       sidebarWidth: 600,
     });

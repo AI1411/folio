@@ -9,7 +9,10 @@ import { StatusBar } from "../csv/StatusBar";
 import { SheetTabs } from "./SheetTabs";
 import { getCellStyleByType } from "./CellFormatter";
 import { useXlsxStore } from "../../stores/xlsxStore";
+import { useReadMarksStore } from "../../stores/readMarksStore";
 import { useSearchStore } from "../../stores/searchStore";
+import { useTableMarks } from "../../hooks/useTableMarks";
+import { hashUnit } from "../../lib/readMarks";
 import { showError, showInfo } from "../../stores/toastStore";
 import { buildRegex } from "../../lib/searchHighlight";
 import { columnLetter } from "../../lib/columnLetter";
@@ -26,6 +29,13 @@ function xlsxSortKey(cell: XlsxCell | undefined): string {
     return cell.raw;
   }
   return cell.value;
+}
+
+/** 表示する値で比べる。列が増えて行末に空のセルが付いただけの違いは無視する */
+function hashRow(cells: XlsxCell[]): number {
+  let filled = cells.length;
+  while (filled > 0 && cells[filled - 1].value === "") filled--;
+  return hashUnit(cells.slice(0, filled).map((c) => c.value).join("\u001f"));
 }
 
 interface XlsxViewerProps {
@@ -330,6 +340,25 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     [tabId, tab?.selectedAnchor]
   );
 
+  // 前回読んだ後の変化の印。シートごとに比べる
+  const sheetData = tab?.sheetData;
+  useEffect(() => {
+    if (!sheetData) return;
+    const target = { path: filePath, part: sheetData.name };
+    void useReadMarksStore.getState().load(tabId, target, { units: sheetData.rows.map(hashRow) });
+  }, [tabId, filePath, sheetData]);
+  const marks = useTableMarks({
+    tabId,
+    fixedCount: frozenDisplayRows.length,
+    positionOf: useCallback((index: number) => rowNumbers[index] - 1, [rowNumbers]),
+    indexOf: (position) => rowNumbers.indexOf(position + 1),
+    rowAt: (index) => displayRows[index],
+    onReveal: (row) => {
+      useXlsxStore.getState().setSelection(tabId, { row, col: 0 }, null);
+      scrollToRowRef.current?.(row);
+    },
+  });
+
   const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
     columnCount: headers.length,
     selectedAnchor: tab?.selectedAnchor ?? null,
@@ -491,6 +520,9 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         onFilterClick={handleFilterClick}
         initialScroll={tab.scroll}
         onScrollKeep={keepScroll}
+        unreadOfRow={marks.unreadOfRow}
+        unreadOfFrozen={marks.unreadOfFixed}
+        visibleRowsRef={marks.visibleRowsRef}
       />
       {rowCopyMenu}
       {filterPopover && (

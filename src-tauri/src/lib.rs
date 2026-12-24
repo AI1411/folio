@@ -12,6 +12,7 @@ mod menu;
 mod number_trace;
 pub mod pdf_commands;
 pub mod persistence_commands;
+pub mod read_marks_commands;
 pub mod search_commands;
 pub mod sql_commands;
 pub mod text_commands;
@@ -216,6 +217,7 @@ pub fn run() {
         )))
         .manage(csv_commands::CsvCache::default())
         .manage(sql_commands::SqlState::default())
+        .manage(read_marks_commands::ReadMarksState::default())
         .manage(Mutex::new(PendingOpenPaths {
             ready: false,
             requests: Vec::new(),
@@ -261,6 +263,10 @@ pub fn run() {
             file_watcher_commands::unwatch_file,
             persistence_commands::save_app_data,
             persistence_commands::load_app_data,
+            read_marks_commands::diff_since_read,
+            read_marks_commands::mark_read,
+            read_marks_commands::close_read_marks,
+            read_marks_commands::clear_read_marks,
             #[cfg(target_os = "macos")]
             image_commands::list_image_formats,
             #[cfg(target_os = "macos")]
@@ -385,6 +391,10 @@ mod tests {
             (
                 "persistence_commands.rs",
                 include_str!("persistence_commands.rs"),
+            ),
+            (
+                "read_marks_commands.rs",
+                include_str!("read_marks_commands.rs"),
             ),
             ("image_commands.rs", include_str!("image_commands.rs")),
         ] {

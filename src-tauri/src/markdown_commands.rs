@@ -73,16 +73,79 @@ pub(crate) fn parse_frontmatter(input: &str) -> (Option<serde_json::Value>, &str
     }
 }
 
+/// `content` が元のファイルの途中 (frontmatter の後) から始まるときの、先頭の行番号
+fn first_line_of(raw: &str, content: &str) -> usize {
+    raw[..raw.len() - content.len()].matches('\n').count()
+}
+
+/// 段落や表の行などの始まりに、元のファイルの行の範囲 ("始まり-終わり"、0 始まりで終わりは
+/// 含まない) を書いた空の span を挟む。前回読んだ後の変化に印を付ける所を、画面側がこれで探す。
+fn with_line_markers<'a>(
+    content: &'a str,
+    first_line: usize,
+    parser: impl Iterator<Item = (Event<'a>, std::ops::Range<usize>)>,
+) -> Vec<Event<'a>> {
+    let line_starts: Vec<usize> = std::iter::once(0)
+        .chain(content.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    let line_at = |offset: usize| line_starts.partition_point(|&start| start <= offset) - 1;
+    let mut events = Vec::new();
+    // 表の行 (tr) の直下に span は置けないので、最初のセルの中に挟む
+    let mut row_marker = None;
+    for (event, range) in parser {
+        // 範囲には後ろの空行まで入ることがあるので、中身のある所までにする
+        let end = range.start + content[range.clone()].trim_end().len();
+        let marker = Event::InlineHtml(CowStr::from(format!(
+            "<span data-lines=\"{}-{}\"></span>",
+            first_line + line_at(range.start),
+            first_line + line_at(end.max(range.start + 1) - 1) + 1,
+        )));
+        match &event {
+            Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::Item) => {
+                events.extend([event, marker]);
+            }
+            Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock) | Event::Rule => {
+                events.extend([marker, event]);
+            }
+            Event::Start(Tag::TableHead | Tag::TableRow) => {
+                row_marker = Some(marker);
+                events.push(event);
+            }
+            Event::Start(Tag::TableCell) => {
+                events.push(event);
+                events.extend(row_marker.take());
+            }
+            _ => events.push(event),
+        }
+    }
+    events
+}
+
+#[cfg(test)]
 pub(crate) fn render_markdown(content: &str) -> (String, Vec<TocItem>) {
+    render_events(Parser::new_ext(content, parser_options()).collect())
+}
+
+fn render_markdown_with_lines(raw: &str, content: &str) -> (String, Vec<TocItem>) {
+    let parser = Parser::new_ext(content, parser_options()).into_offset_iter();
+    render_events(with_line_markers(
+        content,
+        first_line_of(raw, content),
+        parser,
+    ))
+}
+
+fn parser_options() -> Options {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES);
     opts.insert(Options::ENABLE_TASKLISTS);
     opts.insert(Options::ENABLE_FOOTNOTES);
     opts.insert(Options::ENABLE_STRIKETHROUGH);
+    opts
+}
 
-    // 第1パス: イベントを収集してToC構築
-    let raw_events: Vec<Event> = Parser::new_ext(content, opts).collect();
-
+fn render_events(raw_events: Vec<Event>) -> (String, Vec<TocItem>) {
+    // 第1パス: ToC構築
     let mut toc: Vec<TocItem> = Vec::new();
     let mut in_heading: Option<u32> = None;
     let mut heading_text = String::new();
@@ -188,6 +251,8 @@ fn sanitize_markdown_html(html: &str) -> String {
     }
     // 脚注の定義 (<div id="1">) へのリンク先
     b.add_tag_attributes("div", ["id"]);
+    // 元のファイルの行の範囲 (with_line_markers)
+    b.add_tag_attributes("span", ["data-lines"]);
     // コードブロック言語クラス (Shiki 用)
     b.add_tag_attributes("code", ["class"]);
     b.add_tag_attributes("pre", ["class"]);
@@ -221,7 +286,7 @@ pub fn read_markdown(path: String) -> Result<MarkdownResult, String> {
         let bytes = fs::read(&path).map_err(|e| e.to_string())?;
         let (raw, encoding) = decode_file(&bytes);
         let (frontmatter, content) = parse_frontmatter(&raw);
-        let (html, toc) = render_markdown(content);
+        let (html, toc) = render_markdown_with_lines(&raw, content);
         Ok(MarkdownResult {
             html,
             toc,
@@ -284,7 +349,7 @@ pub fn save_markdown(
 pub fn render_markdown_string(content: String) -> Result<MarkdownResult, String> {
     catch_panic(move || {
         let (frontmatter, body) = parse_frontmatter(&content);
-        let (html, toc) = render_markdown(body);
+        let (html, toc) = render_markdown_with_lines(&content, body);
         Ok(MarkdownResult {
             html,
             toc,
@@ -298,6 +363,28 @@ pub fn render_markdown_string(content: String) -> Result<MarkdownResult, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocks_carry_their_source_lines() {
+        let raw = "---\ntitle: a\n---\n# 見出し\n\n段落\n続き\n\n- 一\n- 二\n  - 三\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn a() {}\n```\n\n---\n";
+        let (_, content) = parse_frontmatter(raw);
+        let (html, toc) = render_markdown_with_lines(raw, content);
+        let mark = |lines: &str| format!("<span data-lines=\"{lines}\"></span>");
+        for expected in [
+            format!("<h1 id=\"見出し\">{}見出し</h1>", mark("3-4")),
+            format!("<p>{}段落\n続き</p>", mark("5-7")),
+            format!("<li>{}一</li>", mark("8-9")),
+            format!("<li>{}二", mark("9-11")),
+            format!("<li>{}三</li>", mark("10-11")),
+            format!("<th>{}a</th><th>b</th>", mark("12-13")),
+            format!("<td>{}1</td><td>2</td>", mark("14-15")),
+            format!("{}\n<pre><code class=\"language-rust\">", mark("16-19")),
+            format!("{}\n<hr>", mark("20-21")),
+        ] {
+            assert!(html.contains(&expected), "{expected}\n{html}");
+        }
+        assert_eq!(toc[0].text, "見出し");
+    }
 
     #[test]
     fn code_blocks_keep_only_language_classes() {

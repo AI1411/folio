@@ -8,6 +8,7 @@ import { ImageViewer } from "./image/ImageViewer";
 import { TextViewer } from "./text/TextViewer";
 import { SearchBar } from "./SearchBar";
 import { useNumberMenu } from "./trace/NumberMenu";
+import { UnreadBar } from "./UnreadBar";
 import { TraceBar } from "./TraceBar";
 import { useTraceView } from "../hooks/useTraceView";
 import type { Tab } from "../stores/tabStore";
@@ -89,6 +90,7 @@ export function ViewerArea() {
               aria-hidden={!isActive}
             >
               {shownIds.has(tab.id) && renderViewer(tab, isActive)}
+              <UnreadBar tabId={tab.id} isActive={isActive} />
             </div>
           );
         })}

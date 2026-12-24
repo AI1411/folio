@@ -10,6 +10,10 @@ import { useTabStore, useRecentFilesStore, showError } from "../../stores";
 import type { RecentFile } from "../../stores";
 import { buildRegex, highlightTextNodes, clearSearchMarks, applyMarkStyles } from "../../lib/searchHighlight";
 import { findMarkForLine, jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
+import { markOfRow, positionsOfRows } from "../../lib/readMarks";
+import { adoptLineMarkers, blocksByLine, isLineOnScreen } from "../../lib/unreadBlocks";
+import { useMarkViewport } from "../../hooks/useMarkViewport";
+import type { MarkdownMarks } from "./markdownMarks";
 import { errorMessage } from "../../lib/errorUtils";
 import { getHighlighter } from "../../lib/highlighter";
 
@@ -82,9 +86,11 @@ interface RenderedViewProps {
   onScroll?: () => void;
   /** 最初に表示するスクロール位置を返す */
   readInitialScroll?: () => number;
+  /** 前回読んだ後の変化の印。html が比べた内容と違う間は渡さない */
+  marks?: MarkdownMarks | null;
 }
 
-export function RenderedView({ html, filePath, source = "", isActive = true, containerRef, onScroll, readInitialScroll }: RenderedViewProps) {
+export function RenderedView({ html, filePath, source = "", isActive = true, containerRef, onScroll, readInitialScroll, marks = null }: RenderedViewProps) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [postProcessKey, setPostProcessKey] = useState(0);
   const searchMarksRef = useRef<HTMLElement[]>([]);
@@ -93,6 +99,11 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
   // 後処理 (色付け・数式・画像のパス) は最後に再描画を起こすので、html が同じ間は同じ
   // オブジェクトを渡さないと、書き換えた本文が元の HTML に戻ってしまう
   const content = useMemo(() => ({ __html: html }), [html]);
+
+  // 後処理が要素を差し替える前に、行の目印を要素の属性に移しておく
+  useLayoutEffect(() => {
+    if (innerRef.current) adoptLineMarkers(innerRef.current);
+  }, [content]);
 
   const postProcess = useCallback(async () => {
     const el = innerRef.current;
@@ -119,6 +130,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
           div.className = "mermaid-diagram";
           div.style.overflowX = "auto";
           div.innerHTML = svg;
+          div.dataset.lines = pre.dataset.lines ?? "";
           pre.replaceWith(div);
         } catch {
           // Mermaid パースエラーは無視してコードブロックのまま表示
@@ -156,6 +168,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
           shikiPre.style.padding = "1rem";
           shikiPre.style.overflowX = "auto";
           shikiPre.style.fontSize = "0.875em";
+          shikiPre.dataset.lines = codeEl.parentElement.dataset.lines ?? "";
           codeEl.parentElement.replaceWith(shikiPre);
         }
       }
@@ -222,6 +235,44 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     container.scrollTop = initialScroll;
     reachedScrollRef.current = container.scrollTop;
   }, [initialScroll, postProcessKey, containerRef, filePath]);
+
+  // 前回読んだ後の変化の印。後処理で差し替わった要素にも付け直す
+  useEffect(() => {
+    const el = innerRef.current;
+    if (!el || !marks) return;
+    const blocks = blocksByLine(el, marks.lineCount);
+    marks.lineOfUnit.forEach((line, unit) => {
+      const kind = markOfRow(marks.unread, unit);
+      const block = kind && blocks[line];
+      // 同じ段落に増えた行と消えた行があれば、増えた方の印にする
+      if (block && block.getAttribute("data-unread") !== "changed") block.setAttribute("data-unread", kind);
+    });
+    return () => el.querySelectorAll("[data-unread]").forEach((block) => block.removeAttribute("data-unread"));
+  }, [marks, content, postProcessKey]);
+
+  useMarkViewport(
+    marks?.tabId ?? "",
+    marks
+      ? {
+          visible: () => {
+            const [el, container] = [innerRef.current, containerRef.current];
+            if (!el || !container) return [];
+            const view = container.getBoundingClientRect();
+            const blocks = blocksByLine(el, marks.lineCount);
+            const units: number[] = [];
+            marks.lineOfUnit.forEach((line, unit) => {
+              if (markOfRow(marks.unread, unit) && blocks[line] && isLineOnScreen(blocks[line], line, view)) units.push(unit);
+            });
+            return positionsOfRows(marks.unread, units);
+          },
+          idOf: marks.idOf,
+          reveal: (position) => {
+            const el = innerRef.current;
+            if (el) blocksByLine(el, marks.lineCount)[marks.lineAt(position)]?.scrollIntoView({ block: "center" });
+          },
+        }
+      : null
+  );
 
   const handleClick = useCallback(
     async (e: React.MouseEvent<HTMLDivElement>) => {

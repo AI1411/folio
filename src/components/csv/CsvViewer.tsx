@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useMemo, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCsvStore } from "../../stores/csvStore";
+import { useReadMarksStore } from "../../stores/readMarksStore";
 import { useSearchStore } from "../../stores/searchStore";
 import { showError, showInfo, showWarning } from "../../stores/toastStore";
 import { csvDelimiter } from "../../lib/csvDelimiter";
@@ -14,6 +15,7 @@ import { VirtualTable, rowHeightAt } from "./VirtualTable";
 import { FilterPopover } from "./FilterPopover";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
 import { StatusBar } from "./StatusBar";
+import { useTableMarks } from "../../hooks/useTableMarks";
 import { useRowCopyMenu } from "./useRowCopyMenu";
 import type { CsvData, CsvChunk, FilterCondition, ScrollPosition } from "../../types";
 import type React from "react";
@@ -72,6 +74,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
         // 列が同じなら見出しの配列も使い回し、列幅を決め直さない
         const sameHeaders = headers.length === data.headers.length && headers.every((h, i) => h === data.headers[i]);
         setData(tabId, refreshing && sameHeaders ? { ...data, headers } : data);
+        void useReadMarksStore.getState().load(tabId, { path: filePath, part: "" }, { delimiter: delimiter ?? null });
         return reapplyKeptView(data.headers);
       })
       .then(() => {
@@ -417,6 +420,20 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
     };
   }, [needsAllRows, tabId, filePath]);
 
+  // 前回読んだ後の変化の印。0 番目が見出しなので、データ行の位置は行番号と同じになる
+  const marks = useTableMarks({
+    tabId,
+    fixedCount: 1,
+    positionOf: useCallback((index: number) => rowNumbers?.[index] ?? index + 1, [rowNumbers]),
+    indexOf: (position) => (rowNumbers ? rowNumbers.indexOf(position) : position - 1),
+    rowAt: (index) => displayRows[index],
+    onReveal: (row) => {
+      // まだ読み込んでいない行も、選ぶと読み込まれる
+      useCsvStore.getState().setSelection(tabId, { row, col: 0 }, { row, col: 0 });
+      scrollToRowRef.current?.(row);
+    },
+  });
+
   const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
     columnCount: tabState?.data?.headers.length ?? 0,
     selectedAnchor: tabState?.selectedAnchor ?? null,
@@ -702,6 +719,9 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
         scrollToRowRef={scrollToRowRef}
         initialScroll={tabState.scroll}
         onScrollKeep={keepScroll}
+        unreadOfRow={marks.unreadOfRow}
+        headerUnread={marks.unreadOfFixed(0)}
+        visibleRowsRef={marks.visibleRowsRef}
       />
 
       {rowCopyMenu}
