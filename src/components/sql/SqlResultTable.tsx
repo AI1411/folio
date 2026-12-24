@@ -70,6 +70,8 @@ export function SqlResultTable({ result }: { result: SqlResult }) {
             focus: { row, col },
           }))
         }
+        onSelect={(anchor, focus) => setSelection({ anchor, focus })}
+        loadRows={(first, last) => rows.slice(first, last + 1).map((r) => r.map((cell) => cell ?? ""))}
         getCellStyle={getCellStyle}
         onRowContextMenu={onRowContextMenu}
       />

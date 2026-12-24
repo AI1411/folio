@@ -2,12 +2,14 @@ import { useEffect, useCallback, useMemo, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCsvStore } from "../../stores/csvStore";
 import { useSearchStore } from "../../stores/searchStore";
-import { showError } from "../../stores/toastStore";
+import { showError, showWarning } from "../../stores/toastStore";
 import { csvDelimiter } from "../../lib/csvDelimiter";
 import { csvCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import type { CellMatch } from "../../stores/searchStore";
-import { VirtualTable, ROW_HEIGHT } from "./VirtualTable";
+import { exportCsv } from "../../lib/exportCsv";
+import { useSettingsStore, ZOOM_DEFAULT } from "../../stores/settingsStore";
+import { VirtualTable, rowHeightAt } from "./VirtualTable";
 import { FilterPopover } from "./FilterPopover";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
 import { StatusBar } from "./StatusBar";
@@ -22,10 +24,14 @@ interface CsvViewerProps {
   tabId: string;
   filePath: string;
   isActive?: boolean;
+  /** 増えるたびに、ファイルを読み直す */
+  reloadCount?: number;
 }
 
-export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) {
+export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }: CsvViewerProps) {
   const tabState = useCsvStore((s) => s.tabs[tabId]);
+  /** このビューアが最後に読み込んだときの reloadCount */
+  const loadedCountRef = useRef<number | null>(null);
 
   // フィルタポップオーバーの表示状態
   const [filterColIndex, setFilterColIndex] = useState<number | null>(null);
@@ -35,10 +41,17 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
   useEffect(() => {
     const { initTab, setFilePath, setLoading, setData, setError } =
       useCsvStore.getState();
-    initTab(tabId);
-    setFilePath(tabId, filePath);
+    // 表示中の表を読み直すときは、今の行を出したまま入れ替えて、選択やスクロール位置を保つ
+    const shownTab = useCsvStore.getState().tabs[tabId];
+    const refreshing =
+      loadedCountRef.current !== null && loadedCountRef.current !== reloadCount && Boolean(shownTab?.data) && !shownTab.error;
+    loadedCountRef.current = reloadCount;
     let cancelled = false;
-    setLoading(tabId, true);
+    if (!refreshing) {
+      initTab(tabId);
+      setFilePath(tabId, filePath);
+      setLoading(tabId, true);
+    }
     const t0 = performance.now();
     const delimiter = csvDelimiter(filePath);
     // 再読み込みでは、引き継いだスクロール位置の行までまとめて読む。先頭の 100 行だけだと、
@@ -46,15 +59,35 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
     // 並べ替えや絞り込みを引き継ぐときは、適用し直した結果が全行を返すので読み足さない
     const kept = useCsvStore.getState().tabs[tabId];
     const keepsView = Boolean(kept?.sort) || (kept?.filters.length ?? 0) > 0;
-    const keptRow = keepsView ? 0 : Math.floor((kept?.scroll?.top ?? 0) / ROW_HEIGHT);
-    invoke<CsvData>("read_csv", { path: filePath, delimiter, limit: INITIAL_LIMIT + keptRow })
+    const keptRow = keepsView ? 0 : Math.floor(
+      (kept?.scroll?.top ?? 0) / rowHeightAt(useSettingsStore.getState().zoomLevel / ZOOM_DEFAULT)
+    );
+    const limit = refreshing ? Math.max(INITIAL_LIMIT, shownTab.loadedRows) : INITIAL_LIMIT + keptRow;
+    invoke<CsvData>("read_csv", { path: filePath, delimiter, limit })
       .then((data) => {
         if (cancelled) return;
         console.info(`[perf] read_csv (indexed): ${(performance.now() - t0).toFixed(1)}ms`);
-        setData(tabId, data);
+        const { headers } = shownTab?.data ?? data;
+        // 列が同じなら見出しの配列も使い回し、列幅を決め直さない
+        const sameHeaders = headers.length === data.headers.length && headers.every((h, i) => h === data.headers[i]);
+        setData(tabId, refreshing && sameHeaders ? { ...data, headers } : data);
         return reapplyKeptView(data.headers);
       })
-      .catch((err) => { if (!cancelled) setError(tabId, String(err)); });
+      .then(() => {
+        // 行が減って、選んでいた行が無くなっていたら選択を外す
+        const tab = useCsvStore.getState().tabs[tabId];
+        if (cancelled || !refreshing || !tab?.data || !tab.selectedAnchor || !tab.selectedFocus) return;
+        const rowCount = (tab.sortedRows ?? tab.filteredRows)?.length ?? tab.data.meta.total_rows;
+        const { selectedAnchor: a, selectedFocus: f } = tab;
+        if (Math.max(a.row, f.row) >= rowCount || Math.max(a.col, f.col) >= tab.data.headers.length) {
+          useCsvStore.getState().setSelection(tabId, null, null);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (refreshing) showWarning(`最新の内容を読み込めませんでした: ${String(err)}`);
+        else setError(tabId, String(err));
+      });
 
     // 再読み込みで引き継いだ並べ替えと絞り込みを、読み直したデータに適用し直す
     async function reapplyKeptView(headers: string[]) {
@@ -91,7 +124,7 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
       }
     }
     return () => { cancelled = true; };
-  }, [tabId, filePath]);
+  }, [tabId, filePath, reloadCount]);
 
   const keepScroll = useCallback(
     (position: ScrollPosition) => useCsvStore.getState().keepScroll(tabId, position),
@@ -118,7 +151,12 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
         console.info(
           `[perf] read_csv_chunk offset=${chunk.offset}: ${(performance.now() - t0).toFixed(1)}ms`
         );
-        appendRows(tabId, chunk.rows, chunk.total_rows);
+        // 待つ間に全行を読み込んでいたら、同じ行を重ねて足さない
+        if (useCsvStore.getState().tabs[tabId]?.loadedRows === chunk.offset) {
+          appendRows(tabId, chunk.rows, chunk.total_rows);
+        } else {
+          setLoadingChunk(tabId, false);
+        }
       })
       .catch(() => setLoadingChunk(tabId, false));
   }, [tabId, filePath]);
@@ -176,19 +214,6 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
       } else {
         setSelection(tabId, { row, col }, { row, col });
       }
-    },
-    [tabId]
-  );
-
-  // ピン留め切り替え（右クリックで列ヘッダ → ci 以前をピン / ci をピン解除）
-  const handlePinToggle = useCallback(
-    (colIndex: number) => {
-      const { setPinnedCount } = useCsvStore.getState();
-      const tab = useCsvStore.getState().tabs[tabId];
-      if (!tab) return;
-      const newCount =
-        colIndex < tab.pinnedCount ? colIndex : colIndex + 1;
-      setPinnedCount(tabId, newCount);
     },
     [tabId]
   );
@@ -352,23 +377,52 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
     tabState?.filteredSourceRows,
   ]);
 
+  /** 表示順の first 行目から last 行目まで。まだ読み込んでいない行はファイルから読む */
+  const loadRows = async (first: number, last: number): Promise<string[][]> => {
+    const isPartial = !tabState?.sortedRows && !tabState?.filteredRows;
+    if (!isPartial || last < displayRows.length) return displayRows.slice(first, last + 1);
+    const chunk = await invoke<CsvChunk>("read_csv_chunk", {
+      path: filePath,
+      delimiter: csvDelimiter(filePath),
+      offset: first,
+      limit: last - first + 1,
+    });
+    return chunk.rows;
+  };
+
+  // 読み込んでいない行まで選んだら、合計を出せるよう全行を読む
+  const selectedLast = Math.max(tabState?.selectedAnchor?.row ?? -1, tabState?.selectedFocus?.row ?? -1);
+  const needsAllRows =
+    Boolean(tabState?.data) &&
+    !tabState?.sort &&
+    !tabState?.filteredRows &&
+    selectedLast >= displayRows.length;
+  useEffect(() => {
+    if (!needsAllRows) return;
+    let cancelled = false;
+    invoke<CsvData>("filter_csv", { path: filePath, delimiter: csvDelimiter(filePath), conditions: [] })
+      .then((all) => {
+        const data = useCsvStore.getState().tabs[tabId]?.data;
+        if (cancelled || !data) return;
+        useCsvStore.getState().setData(tabId, {
+          ...data,
+          rows: all.rows,
+          meta: { ...data.meta, total_rows: all.meta.total_rows },
+        });
+      })
+      .catch((err) => !cancelled && showError(`行の読み込みに失敗しました: ${String(err)}`));
+    return () => {
+      cancelled = true;
+    };
+  }, [needsAllRows, tabId, filePath]);
+
   const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
     columnCount: tabState?.data?.headers.length ?? 0,
     selectedAnchor: tabState?.selectedAnchor ?? null,
     selectedFocus: tabState?.selectedFocus ?? null,
     onSelect: (anchor, focus) => useCsvStore.getState().setSelection(tabId, anchor, focus),
     loadTable: async (first, last) => {
-      let rows = displayRows.slice(first, last + 1);
-      const isPartial = !tabState?.sortedRows && !tabState?.filteredRows;
-      if (isPartial && last >= displayRows.length) {
-        const chunk = await invoke<CsvChunk>("read_csv_chunk", {
-          path: filePath,
-          delimiter: csvDelimiter(filePath),
-          offset: first,
-          limit: last - first + 1,
-        });
-        rows = chunk.rows;
-      }
+      const rows = await loadRows(first, last);
       const fileName = filePath.split(/[\\/]/).pop() ?? "";
       return csvCopyTable(tabState?.data?.headers ?? [], rows, fileName.replace(/\.[^.]+$/, ""));
     },
@@ -382,12 +436,15 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
   const cellMatches = useSearchStore((s) => s.cellMatches);
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
   const jumpSeq = useSearchStore((s) => s.jumpSeq);
+  const searchedKeyRef = useRef<string | null>(null);
+  const skipMatchScrollRef = useRef(false);
   const scrollToRowRef = useRef<((index: number, col?: number) => void) | null>(null);
 
   // ソート中に全行が揃っていない場合、検索のために全行をロードして sortedRows 相当を確保
   useEffect(() => {
     if (!isActive) return;
     if (!searchIsOpen || !searchQuery) {
+      searchedKeyRef.current = null;
       useSearchStore.getState().setCellMatches([]);
       return;
     }
@@ -449,7 +506,16 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
         if (cancelled) return;
         // フォルダ内検索から開いたときは、選んだセルを指す。並べ替え中は元の行番号で探す
         const place = jumpPlace(filePath, "cell");
-        let index = 0;
+        // ファイルの読み直しや行の追加読み込みでは、指している一致も読んでいる場所も変えない
+        const key = JSON.stringify([
+          searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq, latest?.sort ?? null, latest?.filters ?? [],
+        ]);
+        const sameSearch = searchedKeyRef.current === key;
+        searchedKeyRef.current = key;
+        skipMatchScrollRef.current = sameSearch;
+        let index = sameSearch
+          ? Math.max(0, Math.min(useSearchStore.getState().currentMatchIndex, matches.length - 1))
+          : 0;
         if (place && place.row !== null) {
           const sourceRows = latest?.sort
             ? latest.sortedSourceRows
@@ -493,15 +559,17 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
     tabState?.filters,
     tabState?.sortedRows,
     tabState?.filteredRows,
-    tabState?.loadedRows,
-    tabState?.data?.meta.total_rows,
+    tabState?.data,
     jumpSeq,
   ]);
 
   useEffect(() => {
     if (!isActive) return;
     const match = cellMatches[currentMatchIndex];
-    if (match) scrollToRowRef.current?.(match.row, match.col);
+    if (!match) return;
+    const skip = skipMatchScrollRef.current;
+    skipMatchScrollRef.current = false;
+    if (!skip) scrollToRowRef.current?.(match.row, match.col);
   }, [isActive, currentMatchIndex, cellMatches]);
 
   const cellMatchSet = useMemo(() => {
@@ -527,7 +595,7 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
     return (
       <div
         className="flex-1 flex items-center justify-center text-sm"
-        style={{ color: "#f87171" }}
+        style={{ color: "var(--danger)" }}
       >
         エラー: {tabState.error}
       </div>
@@ -596,7 +664,9 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
         onColumnResize={(ci, w) =>
           useCsvStore.getState().setColumnWidth(tabId, ci, w)
         }
-        onPinToggle={handlePinToggle}
+        onPin={(count) => useCsvStore.getState().setPinnedCount(tabId, count)}
+        onSelect={(anchor, focus) => useCsvStore.getState().setSelection(tabId, anchor, focus)}
+        loadRows={loadRows}
         onCellClick={handleCellClick}
         onRowContextMenu={onRowContextMenu}
         onScrollEnd={handleScrollEnd}
@@ -626,6 +696,11 @@ export function CsvViewer({ tabId, filePath, isActive = true }: CsvViewerProps) 
         selectedAnchor={tabState.selectedAnchor}
         selectedFocus={tabState.selectedFocus}
         displayRows={displayRows}
+        onExport={
+          tabState.filters.length === 0
+            ? () => void exportCsv(filePath, csvDelimiter(filePath), [])
+            : undefined
+        }
       />
 
       {/* フィルタポップオーバー */}

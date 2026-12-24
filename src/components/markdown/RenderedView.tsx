@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useCallback, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useCallback, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { dirname, join } from "@tauri-apps/api/path";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -14,13 +14,6 @@ import { errorMessage } from "../../lib/errorUtils";
 import { getHighlighter } from "../../lib/highlighter";
 
 mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
-
-function isDarkTheme(): boolean {
-  const theme = document.documentElement.getAttribute("data-theme");
-  if (theme === "dark") return true;
-  if (theme === "light") return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
 
 async function openMarkdownInNewTab(path: string): Promise<void> {
   try {
@@ -87,12 +80,15 @@ interface RenderedViewProps {
   isActive?: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
   onScroll?: () => void;
+  /** 最初に表示するスクロール位置を返す */
+  readInitialScroll?: () => number;
 }
 
-export function RenderedView({ html, filePath, source = "", isActive = true, containerRef, onScroll }: RenderedViewProps) {
+export function RenderedView({ html, filePath, source = "", isActive = true, containerRef, onScroll, readInitialScroll }: RenderedViewProps) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [postProcessKey, setPostProcessKey] = useState(0);
   const searchMarksRef = useRef<HTMLElement[]>([]);
+  const searchedRef = useRef<{ key: string; html: string } | null>(null);
   // React 19 は dangerouslySetInnerHTML に渡すオブジェクトが変わるたびに innerHTML を入れ直す。
   // 後処理 (色付け・数式・画像のパス) は最後に再描画を起こすので、html が同じ間は同じ
   // オブジェクトを渡さないと、書き換えた本文が元の HTML に戻ってしまう
@@ -133,7 +129,6 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     // 2. Shiki シンタックスハイライト
     try {
       const highlighter = await getHighlighter();
-      const theme = isDarkTheme() ? "github-dark" : "github-light";
       const loadedLangs = highlighter.getLoadedLanguages();
 
       for (const codeEl of Array.from(
@@ -146,7 +141,12 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
         if (code.length > CODE_MAX_CHARS) continue;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const safeLang = loadedLangs.includes(lang as any) ? (lang as any) : "text";
-        const highlighted = highlighter.codeToHtml(code, { lang: safeLang, theme });
+        const highlighted = highlighter.codeToHtml(code, {
+          lang: safeLang,
+          // 両方の配色を CSS 変数で持たせ、テーマの切り替えには App.css で追従する
+          themes: { light: "github-light", dark: "github-dark" },
+          defaultColor: false,
+        });
         const wrapper = document.createElement("div");
         wrapper.innerHTML = highlighted;
         const shikiPre = wrapper.firstElementChild as HTMLElement | null;
@@ -210,6 +210,18 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     void html;
     postProcess();
   }, [html, postProcess]);
+
+  // 図や画像が入るまでは本文が短く、目的の位置まで動かせないことがある。後処理が済んだ時点で合わせ直す
+  const [initialScroll] = useState(() => readInitialScroll?.() ?? 0);
+  const reachedScrollRef = useRef(0);
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container || initialScroll === 0 || postProcessKey > 1 || jumpPlace(filePath, "line")) return;
+    // 待つ間に利用者が動かしていたら、引き戻さない
+    if (container.scrollTop !== reachedScrollRef.current) return;
+    container.scrollTop = initialScroll;
+    reachedScrollRef.current = container.scrollTop;
+  }, [initialScroll, postProcessKey, containerRef, filePath]);
 
   const handleClick = useCallback(
     async (e: React.MouseEvent<HTMLDivElement>) => {
@@ -282,6 +294,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     searchMarksRef.current = [];
 
     if (!searchIsOpen || !searchQuery) {
+      searchedRef.current = null;
       useSearchStore.getState().setMatchCount(0);
       return;
     }
@@ -290,7 +303,13 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
     const marks = highlightTextNodes(el, searchQuery, options);
     searchMarksRef.current = marks;
 
-    let index = 0;
+    // ファイルの読み直しや編集で中身が変わっただけなら、指している一致も読んでいる場所も変えない
+    const key = JSON.stringify([searchQuery, options, jumpSeq]);
+    const sameSearch = searchedRef.current?.key === key;
+    if (!sameSearch) searchedRef.current = { key, html };
+    let index = sameSearch
+      ? Math.max(0, Math.min(useSearchStore.getState().currentMatchIndex, marks.length - 1))
+      : 0;
     const place = jumpPlace(filePath, "line");
     if (place) {
       const found = findMarkForLine(marks, el, source, place.line, searchQuery, options);
@@ -301,10 +320,11 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
       }
     }
     useSearchStore.getState().setMatchCount(marks.length, index);
-    showCurrentMark();
+    if (searchedRef.current?.html === html) showCurrentMark();
+    else if (marks.length > 0) applyMarkStyles(marks, index);
   }, [
     postProcessKey, isActive, searchIsOpen, searchQuery, searchUseRegex, searchCaseSensitive,
-    jumpSeq, filePath, source, showCurrentMark,
+    jumpSeq, filePath, source, html, showCurrentMark,
   ]);
 
   useEffect(() => {

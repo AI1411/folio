@@ -45,6 +45,14 @@ describe("computeStats", () => {
     expect(stats.max).toBe(3);
   });
 
+  it("桁区切りや通貨記号の付いた数値を正しく読み、日付は数値にしない", () => {
+    const money = [["80,300", "2026-12-01"], ["¥17,600", "2026-12-02"], ["67,100", ""]];
+    const stats = computeStats(money, { row: 0, col: 0 }, { row: 2, col: 1 });
+    expect(stats.sum).toBe(165_000);
+    expect(stats.min).toBe(17_600);
+    expect(stats.max).toBe(80_300);
+  });
+
   it("数値なしの場合: sum/avg/min/max が null", () => {
     const textRows = [["a", "b"], ["c", "d"]];
     const stats = computeStats(textRows, { row: 0, col: 0 }, { row: 1, col: 1 });

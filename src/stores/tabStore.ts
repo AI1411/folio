@@ -9,6 +9,8 @@ export interface Tab {
   format?: FileFormat;
   isDirty: boolean;
   reloadCount: number;
+  /** 標準入力を保存したファイルなど、後で消えるもの。次回の起動時には開き直さない */
+  temporary?: boolean;
 }
 
 interface TabState {

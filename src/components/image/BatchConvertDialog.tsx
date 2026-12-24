@@ -41,7 +41,7 @@ function Summary({ results }: { results: ImageBatchItem[] }) {
         </p>
       )}
       {failed.length > 0 && (
-        <ul className="text-xs max-h-32 overflow-y-auto" style={{ color: "#ef4444" }}>
+        <ul className="text-xs max-h-32 overflow-y-auto" style={{ color: "var(--danger)" }}>
           {failed.map((r) => (
             <li key={r.source}>
               {fileName(r.source)}: {r.error}
@@ -211,7 +211,7 @@ export function BatchConvertDialog() {
           )}
           {run.status === "finished" && <Summary results={run.results} />}
           {run.status === "failed" && (
-            <p className="text-sm" style={{ color: "#ef4444" }} role="alert">
+            <p className="text-sm" style={{ color: "var(--danger)" }} role="alert">
               変換できませんでした: {run.message}
             </p>
           )}

@@ -1,3 +1,4 @@
+import { tryParseEntireNumber } from "../../lib/compareCellValues";
 import type { SelectedCell } from "../../stores/csvStore";
 
 interface StatsResult {
@@ -29,8 +30,9 @@ export function computeStats(
     for (let c = minCol; c <= maxCol; c++) {
       const v = rows[r]?.[c];
       if (v === undefined || v === "") continue;
-      const x = parseFloat(v);
-      if (isNaN(x)) continue;
+      // 並べ替えと同じ規則で読む。"1,234" は 1234、"2026-12-01" は数値にしない
+      const x = tryParseEntireNumber(v);
+      if (x === null) continue;
       n++;
       sum += x;
       if (x < min) min = x;
@@ -48,12 +50,15 @@ interface StatusBarProps {
   totalRows: number;
   filteredCount: number | null;
   columns: number;
-  encoding: string;
-  delimiter: string;
+  /** Excel には無い */
+  encoding?: string;
+  delimiter?: string;
   loadedRows: number;
   selectedAnchor: SelectedCell | null;
   selectedFocus: SelectedCell | null;
+  /** 合計などを計算する値。画面に出ている順に並べる */
   displayRows: string[][];
+  onExport?: () => void;
 }
 
 export function StatusBar({
@@ -66,11 +71,13 @@ export function StatusBar({
   selectedAnchor,
   selectedFocus,
   displayRows,
+  onExport,
 }: StatusBarProps) {
-  const stats =
-    selectedAnchor && selectedFocus
-      ? computeStats(displayRows, selectedAnchor, selectedFocus)
-      : null;
+  const focus = selectedFocus ?? selectedAnchor;
+  const stats = selectedAnchor && focus ? computeStats(displayRows, selectedAnchor, focus) : null;
+  // 読み込みが済んでいない行まで選んだときに、途中までの合計を正しい値のように見せない
+  const incomplete =
+    selectedAnchor !== null && focus !== null && Math.max(selectedAnchor.row, focus.row) >= displayRows.length;
 
   const delimLabel = delimiter === "\t" ? "TAB" : delimiter;
 
@@ -78,7 +85,7 @@ export function StatusBar({
     <div
       className="flex items-center gap-4 px-3 text-xs border-t flex-shrink-0 overflow-x-auto"
       style={{
-        height: 24,
+        height: "1.75rem",
         borderColor: "var(--border-color)",
         color: "var(--text-secondary)",
         backgroundColor: "var(--tabbar-bg)",
@@ -91,10 +98,10 @@ export function StatusBar({
           : `${totalRows.toLocaleString()} 行`}
       </span>
       <span>{columns} 列</span>
-      <span>{encoding}</span>
-      <span>区切り: {delimLabel}</span>
+      {encoding && <span>{encoding}</span>}
+      {delimLabel && <span>区切り: {delimLabel}</span>}
       {loadedRows < totalRows && filteredCount === null && (
-        <span style={{ color: "#fbbf24" }}>
+        <span style={{ color: "var(--warn)" }}>
           ({loadedRows.toLocaleString()} 行読み込み済み)
         </span>
       )}
@@ -103,7 +110,8 @@ export function StatusBar({
           <span style={{ borderLeft: "1px solid var(--border-color)", paddingLeft: "1rem" }}>
             選択: {stats.count.toLocaleString()} セル
           </span>
-          {stats.sum !== null && (
+          {incomplete && <span>合計を計算中…</span>}
+          {!incomplete && stats.sum !== null && (
             <>
               <span>合計: {stats.sum.toLocaleString()}</span>
               <span>
@@ -117,6 +125,15 @@ export function StatusBar({
             </>
           )}
         </>
+      )}
+      {onExport && (
+        <button
+          onClick={onExport}
+          className="ml-auto shrink-0 px-1.5 rounded hover:bg-[var(--bg-hover)]"
+          title="CSV ファイルに書き出す（並べ替えは反映しません）"
+        >
+          CSVエクスポート
+        </button>
       )}
     </div>
   );

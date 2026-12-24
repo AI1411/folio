@@ -142,7 +142,7 @@ function ThumbnailItem({
         ) : error ? (
           <span
             className="text-xs px-1 text-center"
-            style={{ color: "#f87171" }}
+            style={{ color: "var(--danger)" }}
             title={error}
           >
             失敗

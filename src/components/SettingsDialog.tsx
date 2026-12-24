@@ -86,6 +86,7 @@ export function SettingsDialog({ onClose }: Props) {
     csvSettings, setCsvSettings,
     pdfSettings, setPdfSettings,
     markdownSettings, setMarkdownSettings,
+    restoreSession, setRestoreSession,
   } = useSettingsStore();
 
   // フォーカス初期化
@@ -201,6 +202,15 @@ export function SettingsDialog({ onClose }: Props) {
                     <option value="'Helvetica Neue', Arial, sans-serif">Helvetica Neue</option>
                     <option value="Georgia, serif">Georgia</option>
                   </select>
+                </SettingRow>
+                <SettingRow label="前回開いていたファイルを起動時に開く">
+                  <input
+                    type="checkbox"
+                    aria-label="前回開いていたファイルを起動時に開く"
+                    checked={restoreSession}
+                    onChange={(e) => setRestoreSession(e.target.checked)}
+                    style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+                  />
                 </SettingRow>
                 <CliInstallRow />
               </>

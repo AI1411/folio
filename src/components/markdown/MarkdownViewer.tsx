@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useMarkdownStore } from "../../stores/markdownStore";
 import { useTabStore } from "../../stores/tabStore";
-import { showError } from "../../stores/toastStore";
+import { showError, showWarning } from "../../stores/toastStore";
+import { errorMessage } from "../../lib/errorUtils";
 import { readMarkdown, saveMarkdown, renderMarkdownString } from "../../lib/markdownCommands";
 import { useSearchStore } from "../../stores/searchStore";
 import { jumpPlace } from "../../lib/searchJump";
+import { keepScroll, keptScroll } from "../../lib/scrollMemory";
 import { buildRegex } from "../../lib/searchHighlight";
 import { useShortcuts } from "../../hooks/useShortcuts";
+import { useSourceSearch } from "../../hooks/useSourceSearch";
 import { RenderedView } from "./RenderedView";
 import { TocSidebar } from "./TocSidebar";
 import { SourceEditor } from "./SourceEditor";
@@ -17,6 +20,8 @@ interface MarkdownViewerProps {
   tabId: string;
   filePath: string;
   isActive?: boolean;
+  /** 増えるたびに、ファイルを読み直す */
+  reloadCount?: number;
 }
 
 /** offset の文字がある行の下端までの高さ。折り返しで行の高さがそろわないので、同じ幅の入力欄に入れて測る */
@@ -30,7 +35,7 @@ function heightBefore(el: HTMLTextAreaElement, offset: number): number {
   return height;
 }
 
-export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownViewerProps) {
+export function MarkdownViewer({ tabId, filePath, isActive = true, reloadCount = 0 }: MarkdownViewerProps) {
   const tab = useMarkdownStore((s) => s.tabs[tabId]);
   const containerRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
@@ -54,9 +59,18 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
     initTab(tabId);
     // ストアのエントリはアンマウント後も残るので、前回の読込エラーをここで消す
     setError(tabId, null);
-    setLoading(tabId, true);
+    // 読み直す間も今の内容を出しておき、読んでいる場所を保つ
+    const refreshing = Boolean(useMarkdownStore.getState().tabs[tabId]?.data);
+    if (!refreshing) setLoading(tabId, true);
+    let cancelled = false;
     readMarkdown(filePath)
       .then((result) => {
+        if (cancelled) return;
+        // 読み直す間に編集を始めていたら、編集中の内容を優先する
+        if (refreshing && useMarkdownStore.getState().tabs[tabId]?.isDirty) {
+          showWarning("このファイルは外部でも変更されています。保存すると、その変更を上書きします");
+          return;
+        }
         setData(tabId, result);
         // 未保存の編集が無ければ、エディタをディスクの最新内容に合わせる
         if (!useMarkdownStore.getState().tabs[tabId]?.isDirty) {
@@ -65,10 +79,18 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
         setLoading(tabId, false);
       })
       .catch((err: unknown) => {
+        if (cancelled) return;
+        if (refreshing) {
+          showWarning(`最新の内容を読み込めませんでした: ${errorMessage(err)}`);
+          return;
+        }
         setError(tabId, String(err));
         setLoading(tabId, false);
       });
-  }, [tabId, filePath]);
+    return () => {
+      cancelled = true;
+    };
+  }, [tabId, filePath, reloadCount]);
 
   // split モード時: editContent が変わるたびデバウンス 300ms でライブプレビュー更新
   useEffect(() => {
@@ -86,7 +108,10 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
   const loaded = Boolean(tab?.data) && !tab?.isLoading;
   const sourceShown = tab?.viewMode === "source" && loaded;
 
-  // ソース表示には検索の目印を付けられないので、フォルダ内検索で選んだ箇所や指定した行を選択状態にする
+  const sourceMatches = useSourceSearch(tab?.editContent ?? tab?.data?.raw ?? "", isActive && sourceShown);
+  const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
+
+  // フォルダ内検索で選んだ箇所や指定した行を選択状態にする
   useEffect(() => {
     const el = sourceRef.current;
     if (!isActive || !sourceShown || !el || selectedSeqRef.current === jumpSeq) return;
@@ -106,7 +131,9 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
   }, [isActive, sourceShown, jumpSeq, filePath]);
 
   function handleScroll() {
-    if (!tab?.data?.toc || !containerRef.current) return;
+    if (!containerRef.current) return;
+    keepScroll(tabId, { top: containerRef.current.scrollTop, left: 0 });
+    if (!tab?.data?.toc) return;
     const container = containerRef.current;
     const containerRect = container.getBoundingClientRect();
 
@@ -206,7 +233,7 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
     return (
       <div
         className="flex-1 flex items-center justify-center text-sm"
-        style={{ color: "#f85149", backgroundColor: "var(--viewer-bg)" }}
+        style={{ color: "var(--danger)", backgroundColor: "var(--viewer-bg)" }}
       >
         エラー: {tab.error}
       </div>
@@ -275,12 +302,19 @@ export function MarkdownViewer({ tabId, filePath, isActive = true }: MarkdownVie
               isActive={isActive}
               containerRef={containerRef}
               onScroll={() => handleScroll()}
+              readInitialScroll={() => keptScroll(tabId)?.top ?? 0}
             />
           </>
         )}
 
         {viewMode === "source" && (
-          <SourceEditor content={editValue} onChange={handleContentChange} containerRef={sourceRef} />
+          <SourceEditor
+            content={editValue}
+            onChange={handleContentChange}
+            containerRef={sourceRef}
+            matches={sourceMatches}
+            currentMatch={currentMatchIndex}
+          />
         )}
 
         {viewMode === "split" && (

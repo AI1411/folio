@@ -1,15 +1,27 @@
+import { Fragment } from "react";
 import { useRecentFilesStore } from "../stores/recentFilesStore";
 import { showOpenDialog, showOpenImagesDialog } from "../lib/fileCommands";
+import { useFolderStore } from "../stores/folderStore";
 import { useImageStore } from "../stores/imageStore";
 import { showError } from "../stores/toastStore";
 import { errorMessage } from "../lib/errorUtils";
 
 interface Props {
   onOpenFile?: (path: string) => void;
+  onOpenFolder?: () => void;
 }
 
-export function EmptyState({ onOpenFile }: Props) {
+/** 開くための操作。フォルダを開いた後は、中から探す操作を先に出す */
+const HINTS = [
+  { keys: "⌘O", text: "ファイルを開く" },
+  { keys: "⌘P", text: "名前で開く" },
+  { keys: "⇧⌘F", text: "フォルダ内を検索" },
+];
+
+export function EmptyState({ onOpenFile, onOpenFolder }: Props) {
   const recentFiles = useRecentFilesStore((s) => s.recentFiles);
+  const hasFolder = useFolderStore((s) => s.root !== null);
+  const hints = hasFolder ? [HINTS[1], HINTS[2], HINTS[0]] : HINTS.slice(0, 2);
 
   const handleSelectFile = async () => {
     const path = await showOpenDialog();
@@ -46,10 +58,11 @@ export function EmptyState({ onOpenFile }: Props) {
           className="text-base font-medium"
           style={{ color: "var(--text-secondary)" }}
         >
-          ファイルを開いてください
+          {hasFolder ? "左の一覧からファイルを選んでください" : "ファイルを開いてください"}
         </p>
       </div>
 
+      <div className="flex gap-2">
       <button
         type="button"
         onClick={handleSelectFile}
@@ -63,6 +76,17 @@ export function EmptyState({ onOpenFile }: Props) {
       >
         ファイルを選択
       </button>
+      {onOpenFolder && (
+        <button
+          type="button"
+          onClick={onOpenFolder}
+          className="px-4 py-2 rounded-md text-sm font-medium cursor-pointer"
+          style={{ border: "1px solid var(--border)", color: "var(--text-primary)" }}
+        >
+          {hasFolder ? "別のフォルダを開く" : "フォルダを開く"}
+        </button>
+      )}
+      </div>
 
       <button
         type="button"
@@ -74,19 +98,22 @@ export function EmptyState({ onOpenFile }: Props) {
       </button>
 
       <div
-        className="flex flex-col items-center gap-1.5 text-sm"
-        style={{ color: "var(--text-secondary)", opacity: 0.6 }}
+        className="flex flex-col items-center gap-2 text-sm"
+        style={{ color: "var(--text-secondary)" }}
       >
-        <p>
-          <kbd
-            className="px-1.5 py-0.5 rounded text-xs border"
-            style={{ borderColor: "var(--border-color)" }}
-          >
-            ⌘O
-          </kbd>{" "}
-          でも選択できます
-        </p>
-        <p>または ドラッグ&ドロップ でファイルを追加</p>
+        <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-1.5 m-0">
+          {hints.map(({ keys, text }) => (
+            <Fragment key={keys}>
+              <dt className="text-right">
+                <kbd className="px-1.5 py-0.5 rounded text-xs border" style={{ borderColor: "var(--border-color)" }}>
+                  {keys}
+                </kbd>
+              </dt>
+              <dd className="m-0">{text}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        <p>ファイルやフォルダの ドラッグ&ドロップ でも開けます</p>
       </div>
 
       {recentFiles.length > 0 && onOpenFile && (

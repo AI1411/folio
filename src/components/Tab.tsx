@@ -1,9 +1,11 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Tab } from "../stores/tabStore";
 import { FileTypeIcon } from "./FileTypeIcon";
 
 interface TabProps {
   tab: Tab;
+  /** 同じ名前のタブがあるときに添える、親フォルダの名前 */
+  folder?: string;
   isActive: boolean;
   index: number;
   onActivate: () => void;
@@ -16,6 +18,7 @@ interface TabProps {
 
 export function Tab({
   tab,
+  folder,
   isActive,
   index,
   onActivate,
@@ -26,6 +29,11 @@ export function Tab({
   onDrop,
 }: TabProps) {
   const tabRef = useRef<HTMLDivElement>(null);
+
+  // タブが多くて画面の外にあるときも、選んだタブが見えるようにする
+  useEffect(() => {
+    if (isActive) tabRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [isActive]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 1) {
@@ -40,7 +48,7 @@ export function Tab({
       ref={tabRef}
       className="relative flex items-center h-8 px-3 gap-2 cursor-pointer select-none shrink-0 group rounded-lg transition-colors"
       style={{
-        maxWidth: "200px",
+        maxWidth: folder ? "20rem" : "14.5rem",
         minWidth: "80px",
         backgroundColor: isActive ? "var(--bg-hover)" : "transparent",
         color: isActive ? "var(--text-active)" : "var(--text-secondary)",
@@ -59,7 +67,10 @@ export function Tab({
       <FileTypeIcon filePath={tab.filePath} />
 
       {/* ファイル名 */}
-      <span className="text-xs truncate flex-1">{tab.title}</span>
+      <span className="text-xs truncate flex-1">
+        {tab.title}
+        {folder && <span className="ml-1.5 opacity-70">{folder}</span>}
+      </span>
 
       {/* 未保存ドット */}
       {tab.isDirty && (

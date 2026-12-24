@@ -1,10 +1,19 @@
-import React, { useRef, useCallback, useEffect, useMemo } from "react";
+import React, { useRef, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { SortState, SelectedCell } from "../../stores/csvStore";
 import type { FilterCondition, ScrollPosition } from "../../types";
+import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
+import { toTsv } from "../../lib/cellCopy";
+import { copyText } from "../../lib/clipboard";
+import { fitColumnWidth, initialColumnLayout } from "../../lib/columnWidth";
+import { hasCommandKey } from "../../lib/keyboard";
+import { useZoomScale } from "../../stores/settingsStore";
+import { showError, showInfo } from "../../stores/toastStore";
 
+/** 拡大していないときの行の高さ */
 export const ROW_HEIGHT = 28;
-const ROW_NUM_WIDTH = 52;
+export const rowHeightAt = (scale: number) => Math.round(ROW_HEIGHT * scale);
+const BASE_ROW_NUM_WIDTH = 52;
 const DEFAULT_COL_WIDTH = 120;
 const MIN_COL_WIDTH = 40;
 
@@ -14,7 +23,10 @@ interface VirtualTableProps {
   /** 各行に表示する行番号 (並べ替え・絞り込み後も元の行番号を出す)。省略時は表示順 */
   rowNumbers?: number[];
   totalRows: number;
+  /** 利用者が変えた列幅 (拡大していないときの px)。無い列は中身から決める */
   columnWidths: Record<number, number>;
+  /** 列名が同じでも別の表になったとき (シートの切り替え) に変える。列幅を決め直す */
+  layoutKey?: string;
   sort: SortState | null;
   pinnedCount: number;
   selectedAnchor: SelectedCell | null;
@@ -24,7 +36,12 @@ interface VirtualTableProps {
   onCellClick: (row: number, col: number, shift: boolean) => void;
   /** 行 (行番号の欄を含む) の右クリック */
   onRowContextMenu?: (row: number, e: React.MouseEvent) => void;
-  onPinToggle?: (colIndex: number) => void;
+  /** キーボードでの選択 */
+  onSelect?: (anchor: SelectedCell, focus: SelectedCell) => void;
+  /** コピーする行を返す (表示順、両端を含む)。省略時は rows から取る */
+  loadRows?: (first: number, last: number) => string[][] | Promise<string[][]>;
+  /** 左から count 列を固定する。省略すると、固定の項目を出さない */
+  onPin?: (count: number) => void;
   onScrollEnd?: () => void;
   filters?: FilterCondition[];
   onFilterClick?: (colIndex: number, anchorRect: DOMRect) => void;
@@ -35,7 +52,7 @@ interface VirtualTableProps {
   scrollToRowRef?: React.MutableRefObject<((index: number, col?: number) => void) | null>;
   /** 最初に表示するスクロール位置。再読み込みで表を作り直したときに、前の位置から表示し直す */
   initialScroll?: ScrollPosition | null;
-  /** 表が画面から外れるときに、最後のスクロール位置を渡す */
+  /** スクロールが止まったときと、表が画面から外れるときに、スクロール位置を渡す */
   onScrollKeep?: (position: ScrollPosition) => void;
 }
 
@@ -60,6 +77,7 @@ export function VirtualTable({
   rowNumbers,
   totalRows,
   columnWidths,
+  layoutKey,
   sort,
   pinnedCount,
   selectedAnchor,
@@ -68,7 +86,9 @@ export function VirtualTable({
   onColumnResize,
   onCellClick,
   onRowContextMenu,
-  onPinToggle,
+  onSelect,
+  loadRows,
+  onPin,
   onScrollEnd,
   filters,
   onFilterClick,
@@ -80,6 +100,19 @@ export function VirtualTable({
   onScrollKeep,
 }: VirtualTableProps) {
   const parentRef = useRef<HTMLDivElement>(null);
+  const scale = useZoomScale();
+  const rowHeight = rowHeightAt(scale);
+  const rowNumWidth = Math.round(BASE_ROW_NUM_WIDTH * scale);
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; col: number; anchor: DOMRect } | null>(null);
+
+  // 続きの行の読み込みや並べ替えで幅が変わらないよう、表が替わったときだけ決め直す
+  const computeLayout = () => ({
+    headers,
+    layoutKey,
+    ...initialColumnLayout(headers, frozenRows ? [...frozenRows, ...rows.slice(0, 100)] : rows),
+  });
+  const [layout, setLayout] = useState(computeLayout);
+  if (layout.headers !== headers || layout.layoutKey !== layoutKey) setLayout(computeLayout());
   const resizingRef = useRef<{
     colIndex: number;
     startX: number;
@@ -99,7 +132,7 @@ export function VirtualTable({
   const rowVirtualizer = useVirtualizer({
     count: virtualCount,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 10,
     // マウントした時点でこの位置までスクロールし、その位置の行から描画する
     initialOffset: initialScroll?.top ?? 0,
@@ -128,19 +161,24 @@ export function VirtualTable({
     const el = parentRef.current;
     if (!el || !onScrollKeep) return;
     let position: ScrollPosition = { top: el.scrollTop, left: el.scrollLeft };
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const remember = () => {
       position = { top: el.scrollTop, left: el.scrollLeft };
+      // 次回の起動で同じ位置から開けるよう、動きが止まったところでも渡す
+      clearTimeout(timer);
+      timer = setTimeout(() => onScrollKeep(position), 300);
     };
     el.addEventListener("scroll", remember, { passive: true });
     return () => {
       el.removeEventListener("scroll", remember);
+      clearTimeout(timer);
       onScrollKeep(position);
     };
   }, [onScrollKeep]);
 
   const getColWidth = useCallback(
-    (i: number) => columnWidths[i] ?? DEFAULT_COL_WIDTH,
-    [columnWidths]
+    (i: number) => Math.round((columnWidths[i] ?? layout.widths[i] ?? DEFAULT_COL_WIDTH) * scale),
+    [columnWidths, layout.widths, scale]
   );
 
   // colOffsets[i] = 列 i の左端 (行番号列を除く)。ピン留め列の位置を O(1) で求める
@@ -162,7 +200,18 @@ export function VirtualTable({
   });
   useEffect(() => {
     colVirtualizer.measure();
-  }, [colVirtualizer, columnWidths]);
+  }, [colVirtualizer, getColWidth]);
+
+  // 拡大・縮小しても、同じ行が一番上に見えるようにする
+  const measuredHeightRef = useRef(rowHeight);
+  useLayoutEffect(() => {
+    const before = measuredHeightRef.current;
+    if (before === rowHeight) return;
+    measuredHeightRef.current = rowHeight;
+    rowVirtualizer.measure();
+    const el = parentRef.current;
+    if (el) el.scrollTop = (el.scrollTop / before) * rowHeight;
+  }, [rowHeight, rowVirtualizer]);
 
   const pinned = Math.min(pinnedCount, headers.length);
   useEffect(() => {
@@ -202,7 +251,7 @@ export function VirtualTable({
       const onMove = (ev: MouseEvent) => {
         if (!resizingRef.current) return;
         const { colIndex: ci, startX, startWidth } = resizingRef.current;
-        const newWidth = Math.max(MIN_COL_WIDTH, startWidth + ev.clientX - startX);
+        const newWidth = Math.max(MIN_COL_WIDTH, (startWidth + ev.clientX - startX) / scale);
         onColumnResize(ci, newWidth);
       };
       const onUp = () => {
@@ -213,12 +262,103 @@ export function VirtualTable({
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
     },
-    [getColWidth, onColumnResize]
+    [getColWidth, onColumnResize, scale]
   );
 
-  const totalColWidth = ROW_NUM_WIDTH + colOffsets[headers.length];
+  const fitColumn = (i: number) =>
+    onColumnResize(i, fitColumnWidth(headers[i], frozenRows ? [...frozenRows, ...rows] : rows, i));
 
-  const pinnedLeftOf = (i: number) => ROW_NUM_WIDTH + colOffsets[i];
+  // ── キーボードでの選択とコピー ──
+  /** 見出しと固定列に隠れない位置まで、必要な分だけスクロールする */
+  const reveal = (row: number, col: number) => {
+    const el = parentRef.current;
+    if (!el) return;
+    const top = row * rowHeight;
+    const viewHeight = el.clientHeight - rowHeight * (1 + (frozenRows?.length ?? 0));
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + rowHeight > el.scrollTop + viewHeight) el.scrollTop = top + rowHeight - viewHeight;
+    if (col < pinned) return;
+    const left = colOffsets[col] - colOffsets[pinned];
+    const viewWidth = el.clientWidth - rowNumWidth - colOffsets[pinned];
+    if (left < el.scrollLeft) el.scrollLeft = left;
+    else if (left + getColWidth(col) > el.scrollLeft + viewWidth) {
+      el.scrollLeft = Math.min(left, left + getColWidth(col) - viewWidth);
+    }
+  };
+
+  const copySelection = async () => {
+    if (!selectedAnchor) return;
+    const focus = selectedFocus ?? selectedAnchor;
+    const [top, bottom] = [Math.min(selectedAnchor.row, focus.row), Math.max(selectedAnchor.row, focus.row)];
+    const [left, right] = [Math.min(selectedAnchor.col, focus.col), Math.max(selectedAnchor.col, focus.col)];
+    try {
+      const source = loadRows ? await loadRows(top, bottom) : rows.slice(top, bottom + 1);
+      const cells = source.map((row) =>
+        Array.from({ length: right - left + 1 }, (_, i) => row[left + i] ?? "")
+      );
+      // 1 つのセルは、引用符を付けずにそのままの文字で渡す
+      const single = cells.length === 1 && cells[0].length === 1;
+      await copyText(single ? cells[0][0] : toTsv(cells));
+      if (!single) showInfo(`${cells.length.toLocaleString()} 行 × ${right - left + 1} 列をコピーしました`);
+    } catch (err) {
+      showError(`コピーに失敗しました: ${String(err)}`);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.altKey || virtualCount === 0 || headers.length === 0) return;
+    const command = hasCommandKey(e);
+    const lastRow = virtualCount - 1;
+    const lastCol = headers.length - 1;
+    if (command && !e.shiftKey && e.key.toLowerCase() === "c" && selectedAnchor) {
+      e.preventDefault();
+      void copySelection();
+      return;
+    }
+    if (!onSelect) return;
+    if (command && !e.shiftKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      onSelect({ row: 0, col: 0 }, { row: lastRow, col: lastCol });
+      return;
+    }
+    if (e.ctrlKey && !command) return;
+    const page = Math.max(Math.floor((parentRef.current?.clientHeight ?? 0) / rowHeight) - 2, 1);
+    const steps: Record<string, [number, number]> = {
+      ArrowDown: [command ? lastRow : 1, 0],
+      ArrowUp: [command ? -lastRow : -1, 0],
+      ArrowRight: [0, command ? lastCol : 1],
+      ArrowLeft: [0, command ? -lastCol : -1],
+      PageDown: [page, 0],
+      PageUp: [-page, 0],
+    };
+    const step = steps[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const from = selectedFocus ?? selectedAnchor;
+    const to = from
+      ? {
+          row: Math.min(Math.max(from.row + step[0], 0), lastRow),
+          col: Math.min(Math.max(from.col + step[1], 0), lastCol),
+        }
+      : { row: 0, col: 0 };
+    onSelect(e.shiftKey && selectedAnchor ? selectedAnchor : to, to);
+    reveal(to.row, to.col);
+  };
+
+  const headerMenuItems = (col: number, anchor: DOMRect): ContextMenuItem[] => [
+    ...(onPin
+      ? [
+          { label: "この列まで固定", onClick: () => onPin(col + 1), disabled: pinned === col + 1 },
+          { label: "固定を解除", onClick: () => onPin(0), disabled: pinned === 0 },
+        ]
+      : []),
+    { label: "列幅を中身に合わせる", onClick: () => fitColumn(col) },
+    ...(onFilterClick ? [{ label: "絞り込み…", onClick: () => onFilterClick(col, anchor) }] : []),
+  ];
+
+  const totalColWidth = rowNumWidth + colOffsets[headers.length];
+
+  const pinnedLeftOf = (i: number) => rowNumWidth + colOffsets[i];
 
   const sortIcon = (i: number) => {
     if (!sort || sort.columnIndex !== i) return " ↕";
@@ -226,9 +366,12 @@ export function VirtualTable({
   };
 
   return (
+    <>
     <div
       ref={parentRef}
-      className="overflow-auto flex-1 relative select-none"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      className="overflow-auto flex-1 relative select-none outline-none"
       style={{ backgroundColor: "var(--viewer-bg)", color: "var(--text-primary)" }}
     >
       {/* Sticky header */}
@@ -238,14 +381,18 @@ export function VirtualTable({
           minWidth: totalColWidth,
           backgroundColor: "var(--tabbar-bg)",
           borderColor: "var(--border-color)",
-          height: ROW_HEIGHT,
+          height: rowHeight,
         }}
       >
         {/* Row number header */}
         <div
           className="flex-shrink-0 flex items-center justify-center text-xs font-medium"
           style={{
-            width: ROW_NUM_WIDTH,
+            width: rowNumWidth,
+            position: "sticky",
+            left: 0,
+            zIndex: 20,
+            backgroundColor: "var(--tabbar-bg)",
             borderRight: "1px solid var(--border-color)",
             color: "var(--text-secondary)",
           }}
@@ -277,16 +424,17 @@ export function VirtualTable({
               }}
             >
               <button
-                className="flex-1 text-left px-2 text-xs font-medium truncate"
-                style={{ color: "var(--text-primary)", height: ROW_HEIGHT }}
+                className={`flex-1 px-2 text-xs font-medium truncate ${layout.numeric[i] ? "text-right" : "text-left"}`}
+                style={{ color: "var(--text-primary)", height: rowHeight }}
                 onClick={() => onSort(i)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  onPinToggle?.(i);
+                  const anchor = e.currentTarget.getBoundingClientRect();
+                  setHeaderMenu({ x: e.clientX, y: e.clientY, col: i, anchor });
                 }}
-                title={`クリック: ソート | 右クリック: ピン留め切り替え`}
+                title={`クリック: ソート | 右クリック: 固定や列幅のメニュー\n${header}`}
               >
-                {isPinned && <span className="mr-1 text-blue-400">📌</span>}
+                {isPinned && <span className="mr-1" style={{ color: "var(--accent)" }}>▏</span>}
                 {header}
                 <span style={{ color: "var(--text-secondary)" }}>
                   {sortIcon(i)}
@@ -298,7 +446,7 @@ export function VirtualTable({
                   className="flex-shrink-0 flex items-center justify-center text-xs"
                   style={{
                     width: 18,
-                    height: ROW_HEIGHT,
+                    height: rowHeight,
                     color: hasFilter ? "var(--accent)" : "var(--text-secondary)",
                     opacity: hasFilter ? 1 : 0.4,
                     transition: "opacity 0.1s",
@@ -320,7 +468,9 @@ export function VirtualTable({
               )}
               {/* Resize handle */}
               <div
-                className="absolute right-0 top-0 w-1 h-full cursor-col-resize"
+                className="absolute right-0 top-0 w-1.5 h-full cursor-col-resize"
+                title="ドラッグ: 列幅を変更 | ダブルクリック: 中身に合わせる"
+                onDoubleClick={() => fitColumn(i)}
                 style={{ opacity: 0.4 }}
                 onMouseDown={(e) => startResize(e, i)}
                 onMouseEnter={(e) => {
@@ -344,8 +494,8 @@ export function VirtualTable({
           key={`frozen-${frozenIdx}`}
           className="flex sticky z-[5]"
           style={{
-            top: ROW_HEIGHT * (frozenIdx + 1),
-            height: ROW_HEIGHT,
+            top: rowHeight * (frozenIdx + 1),
+            height: rowHeight,
             minWidth: totalColWidth,
             borderBottom: "1px solid var(--border-color)",
             backgroundColor: "var(--tabbar-bg)",
@@ -354,7 +504,11 @@ export function VirtualTable({
           <div
             className="flex-shrink-0 flex items-center justify-center text-xs"
             style={{
-              width: ROW_NUM_WIDTH,
+              width: rowNumWidth,
+              position: "sticky",
+              left: 0,
+              zIndex: 6,
+              backgroundColor: "var(--tabbar-bg)",
               borderRight: "1px solid var(--border-color)",
               color: "var(--text-secondary)",
             }}
@@ -364,7 +518,7 @@ export function VirtualTable({
           {renderColumns((colIdx) => (
             <div
               key={colIdx}
-              className="flex items-center px-2 text-xs overflow-hidden"
+              className={`flex items-center px-2 text-xs overflow-hidden ${layout.numeric[colIdx] ? "justify-end" : ""}`}
               style={{
                 width: getColWidth(colIdx),
                 flexShrink: 0,
@@ -395,7 +549,7 @@ export function VirtualTable({
               key={virtualRow.key}
               className="flex absolute top-0 left-0 w-full"
               style={{
-                height: ROW_HEIGHT,
+                height: rowHeight,
                 transform: `translateY(${virtualRow.start}px)`,
                 borderBottom: "1px solid var(--border-color)",
               }}
@@ -415,7 +569,10 @@ export function VirtualTable({
               <div
                 className="flex-shrink-0 flex items-center justify-center text-xs"
                 style={{
-                  width: ROW_NUM_WIDTH,
+                  width: rowNumWidth,
+                  position: "sticky",
+                  left: 0,
+                  zIndex: 5,
                   borderRight: "1px solid var(--border-color)",
                   color: "var(--text-secondary)",
                   backgroundColor: "var(--tabbar-bg)",
@@ -436,7 +593,7 @@ export function VirtualTable({
                 return (
                   <div
                     key={colIdx}
-                    className="flex items-center px-2 text-xs overflow-hidden cursor-pointer"
+                    className={`flex items-center px-2 text-xs overflow-hidden cursor-default ${layout.numeric[colIdx] ? "justify-end" : ""}`}
                     style={{
                       width: getColWidth(colIdx),
                       flexShrink: 0,
@@ -446,13 +603,13 @@ export function VirtualTable({
                             position: "sticky",
                             left: pinnedLeftOf(colIdx),
                             backgroundColor: selected
-                              ? "rgba(59,130,246,0.25)"
+                              ? "var(--selection)"
                               : "var(--viewer-bg)",
                             zIndex: 5,
                           }
                         : {
                             backgroundColor: selected
-                              ? "rgba(59,130,246,0.25)"
+                              ? "var(--selection)"
                               : undefined,
                           }),
                     }}
@@ -476,5 +633,14 @@ export function VirtualTable({
         })}
       </div>
     </div>
+    {headerMenu && (
+      <ContextMenu
+        x={headerMenu.x}
+        y={headerMenu.y}
+        items={headerMenuItems(headerMenu.col, headerMenu.anchor)}
+        onClose={() => setHeaderMenu(null)}
+      />
+    )}
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listFolderFiles } from "../lib/dirCommands";
 import { errorMessage } from "../lib/errorUtils";
+import { isImeKey } from "../lib/keyboard";
 import {
   makeCandidate,
   parseQuickQuery,
@@ -130,7 +131,7 @@ export function QuickOpen({ onOpen, onClose }: Props) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e.nativeEvent)) return;
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (step !== 0) {
       if (matches.length > 0) setSelected((current + step + matches.length) % matches.length);
@@ -167,7 +168,7 @@ export function QuickOpen({ onOpen, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-label="ファイルを素早く開く"
-        className="rounded-xl shadow-2xl flex flex-col overflow-hidden text-[13px]"
+        className="rounded-xl shadow-2xl flex flex-col overflow-hidden text-[0.929rem]"
         style={{
           width: "min(600px, 90vw)",
           maxHeight: "60vh",
@@ -197,7 +198,7 @@ export function QuickOpen({ onOpen, onClose }: Props) {
           style={{ color: "var(--text-primary)", borderBottom: "1px solid var(--border)" }}
         />
         {error && (
-          <div role="alert" className="px-4 py-2 text-xs shrink-0" style={{ color: "#f87171" }}>
+          <div role="alert" className="px-4 py-2 text-xs shrink-0" style={{ color: "var(--danger)" }}>
             フォルダの中を読めませんでした: {error}
           </div>
         )}

@@ -5,11 +5,12 @@ import { VirtualTable } from "../csv/VirtualTable";
 import { FilterPopover } from "../csv/FilterPopover";
 import { ActiveFiltersBar } from "../csv/ActiveFiltersBar";
 import { useRowCopyMenu } from "../csv/useRowCopyMenu";
+import { StatusBar } from "../csv/StatusBar";
 import { SheetTabs } from "./SheetTabs";
 import { getCellStyleByType } from "./CellFormatter";
 import { useXlsxStore } from "../../stores/xlsxStore";
 import { useSearchStore } from "../../stores/searchStore";
-import { showError } from "../../stores/toastStore";
+import { showError, showInfo } from "../../stores/toastStore";
 import { buildRegex } from "../../lib/searchHighlight";
 import { columnLetter } from "../../lib/columnLetter";
 import { xlsxCopyTable } from "../../lib/rowFormats";
@@ -156,6 +157,18 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
   const displayRows = useMemo((): string[][] => {
     return filteredSortedRows.map((r) => r.map((c) => c.value));
   }, [filteredSortedRows]);
+
+  // 合計は、"1.2万" のような表示ではなく元の値で計算する。日付や真偽値は数えない
+  const hasSelection = Boolean(tab?.selectedAnchor);
+  const statRows = useMemo(
+    () =>
+      hasSelection
+        ? filteredSortedRows.map((r) =>
+            r.map((c) => (c.cell_type === "number" || c.cell_type === "integer" ? c.raw : ""))
+          )
+        : [],
+    [hasSelection, filteredSortedRows]
+  );
 
   const getCellStyle = useCallback(
     (rowIdx: number, colIdx: number): React.CSSProperties => {
@@ -347,6 +360,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         outputPath,
         conditions: filters,
       });
+      showInfo("CSV を書き出しました");
     } catch (err) {
       showError(`XLSX エクスポートに失敗しました: ${String(err)}`);
     }
@@ -374,7 +388,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
       >
         <div
           className="flex-1 flex items-center justify-center text-sm"
-          style={{ color: "#ef4444" }}
+          style={{ color: "var(--danger)" }}
         >
           エラー: {tab.error}
         </div>
@@ -424,6 +438,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         rowNumbers={rowNumbers}
         totalRows={displayRows.length}
         columnWidths={tab.columnWidths}
+        layoutKey={tab.activeSheetName ?? ""}
         sort={
           tab.sort
             ? { columnIndex: tab.sort.columnIndex, direction: tab.sort.direction }
@@ -435,6 +450,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         onSort={handleSort}
         onColumnResize={handleColumnResize}
         onCellClick={handleCellClick}
+        onSelect={(anchor, focus) => useXlsxStore.getState().setSelection(tabId, anchor, focus)}
         onRowContextMenu={onRowContextMenu}
         frozenRows={frozenDisplayRows}
         frozenRowCount={freezeRowCount}
@@ -459,6 +475,16 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
           onClose={() => setFilterPopover(null)}
         />
       )}
+      <StatusBar
+        totalRows={tab.sheetData.total_rows}
+        filteredCount={filters.length > 0 ? displayRows.length : null}
+        columns={tab.sheetData.total_cols}
+        loadedRows={tab.sheetData.total_rows}
+        selectedAnchor={tab.selectedAnchor}
+        selectedFocus={tab.selectedFocus}
+        displayRows={statRows}
+        onExport={filters.length === 0 ? () => void handleExport() : undefined}
+      />
       <SheetTabs
         sheets={tab.info?.sheets ?? []}
         activeSheetName={tab.activeSheetName}

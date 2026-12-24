@@ -15,11 +15,11 @@ function Columns({ detail, onInsert }: { detail: SqlTableDetail; onInsert: (text
     return <div className="pl-7 py-0.5 text-xs" style={muted}>読み込み中…</div>;
   }
   if (detail.status === "error") {
-    return <div role="alert" className="pl-7 pr-2 py-0.5 text-xs break-words" style={{ color: "#f87171" }}>{detail.message}</div>;
+    return <div role="alert" className="pl-7 pr-2 py-0.5 text-xs break-words" style={{ color: "var(--danger)" }}>{detail.message}</div>;
   }
   return (
     <>
-      <div className="pl-7 text-[11px]" style={muted}>{detail.info.rows.toLocaleString()} 行</div>
+      <div className="pl-7 text-[0.786rem]" style={muted}>{detail.info.rows.toLocaleString()} 行</div>
       {detail.info.columns.map((column) => (
         <button
           key={column.name}
@@ -28,7 +28,7 @@ function Columns({ detail, onInsert }: { detail: SqlTableDetail; onInsert: (text
           className="flex items-center gap-2 w-full pl-7 pr-2 h-5 text-xs text-left hover:bg-[var(--bg-hover)]"
         >
           <span className="truncate flex-1">{column.name}</span>
-          <span className="shrink-0 text-[11px]" style={muted}>{KIND_LABELS[column.kind]}</span>
+          <span className="shrink-0 text-[0.786rem]" style={muted}>{KIND_LABELS[column.kind]}</span>
         </button>
       ))}
     </>
@@ -44,7 +44,7 @@ export function SqlTableList({ onInsert }: { onInsert: (text: string) => void })
 
   return (
     <div
-      className="w-60 shrink-0 overflow-y-auto border-r py-1 text-[13px]"
+      className="w-60 shrink-0 overflow-y-auto border-r py-1 text-[0.929rem]"
       style={{ borderColor: "var(--border-color)", backgroundColor: "var(--sidebar-bg)" }}
     >
       {tables.length === 0 && fileErrors.length === 0 && (
@@ -61,7 +61,7 @@ export function SqlTableList({ onInsert }: { onInsert: (text: string) => void })
                 aria-expanded={!!detail}
                 aria-label={`${table.name} の列`}
                 onClick={() => void toggleTable(table.name)}
-                className="w-7 h-6 shrink-0 text-[10px]"
+                className="w-7 h-6 shrink-0 text-[0.714rem]"
                 style={muted}
               >
                 {detail ? "▾" : "▸"}
@@ -79,12 +79,12 @@ export function SqlTableList({ onInsert }: { onInsert: (text: string) => void })
         );
       })}
       {fileErrors.map(({ path, message }) => (
-        <div key={path} className="px-3 py-1 text-xs break-words" style={{ color: "#f87171" }} title={path}>
+        <div key={path} className="px-3 py-1 text-xs break-words" style={{ color: "var(--danger)" }} title={path}>
           {path.split("/").pop()}: {message}
         </div>
       ))}
       {tables.length === 1 && (
-        <div className="px-3 py-2 text-[11px] leading-relaxed" style={muted}>
+        <div className="px-3 py-2 text-[0.786rem] leading-relaxed" style={muted}>
           ほかのファイルも開くと、JOIN でつなげられます。
         </div>
       )}

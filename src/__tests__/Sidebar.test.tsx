@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Sidebar } from "../components/Sidebar";
+import { useSettingsStore } from "../stores/settingsStore";
 import { useFolderStore } from "../stores/folderStore";
 
 const noop = () => {};
@@ -26,6 +27,21 @@ describe("Sidebar", () => {
     expect(screen.getByText("ファイル")).toBeInTheDocument();
     fireEvent.click(screen.getByText("フォルダ…"));
     expect(onPick).toHaveBeenCalled();
+  });
+
+  it("境目のドラッグで幅を変えて覚え、ダブルクリックで元に戻す", () => {
+    render(<Sidebar isOpen={true} onOpenFile={noop} onPickFolder={noop} />);
+    const aside = screen.getByRole("complementary");
+    aside.getBoundingClientRect = () => ({ width: 240 }) as DOMRect;
+    const handle = screen.getByRole("separator");
+    fireEvent.pointerDown(handle, { button: 0, clientX: 240 });
+    fireEvent.pointerMove(window, { clientX: 300 });
+    expect(aside.style.width).toBe("300px");
+    fireEvent.pointerUp(window, { clientX: 2000 });
+    expect(useSettingsStore.getState().sidebarWidth).toBe(600);
+    fireEvent.doubleClick(handle);
+    expect(useSettingsStore.getState().sidebarWidth).toBeNull();
+    expect(aside.style.width).toBe("15rem");
   });
 
   describe("フォルダを開いているとき", () => {

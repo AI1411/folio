@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTabStore } from "../stores/tabStore";
 import { CsvViewer } from "./csv/CsvViewer";
 import { PdfViewer } from "./pdf/PdfViewer";
@@ -14,15 +15,17 @@ function renderViewer(tab: Tab, isActive: boolean) {
     filePath: tab.filePath,
     isActive,
   };
+  // 追記され続けるファイルでも読んでいる場所や選択を保てるよう、CSV・Markdown・テキストは
+  // 作り直さずに中身だけを読み直す。ほかの形式は、再読み込みのたびに作り直す
 
   if (tab.format === "csv" || tab.format === "tsv") {
-    return <CsvViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
+    return <CsvViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   if (tab.format === "pdf") {
     return <PdfViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
   }
   if (tab.format === "markdown") {
-    return <MarkdownViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
+    return <MarkdownViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   if (tab.format === "xlsx") {
     return <XlsxViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
@@ -31,7 +34,7 @@ function renderViewer(tab: Tab, isActive: boolean) {
     return <ImageViewer key={`${tab.id}-${tab.reloadCount}`} tabId={tab.id} filePath={tab.filePath} />;
   }
   if (tab.format === "text") {
-    return <TextViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
+    return <TextViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   return (
     <div
@@ -49,6 +52,9 @@ function renderViewer(tab: Tab, isActive: boolean) {
 export function ViewerArea() {
   const activeTabId = useTabStore((s) => s.activeTabId);
   const tabs = useTabStore((s) => s.tabs);
+  // 前回のタブをまとめて開き直しても起動が重くならないよう、一度も表示していないタブは読み込まない
+  const [shownIds, setShownIds] = useState<ReadonlySet<string>>(new Set());
+  if (activeTabId && !shownIds.has(activeTabId)) setShownIds(new Set([...shownIds, activeTabId]));
 
   if (tabs.length === 0) return null;
 
@@ -69,7 +75,7 @@ export function ViewerArea() {
               }}
               aria-hidden={!isActive}
             >
-              {renderViewer(tab, isActive)}
+              {shownIds.has(tab.id) && renderViewer(tab, isActive)}
             </div>
           );
         })}

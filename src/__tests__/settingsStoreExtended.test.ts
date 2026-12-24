@@ -54,6 +54,8 @@ describe("parseSettings (保存された設定の検査)", () => {
       csvSettings: { defaultDelimiter: ";" },
       pdfSettings: { defaultViewMode: "double" },
       markdownSettings: null,
+      restoreSession: "yes",
+      sidebarWidth: 5000,
     });
     expect(parsed).toEqual({
       theme: "system",
@@ -62,6 +64,8 @@ describe("parseSettings (保存された設定の検査)", () => {
       csvSettings: { defaultDelimiter: ";" },
       pdfSettings: { defaultViewMode: "continuous" },
       markdownSettings: { defaultView: "preview" },
+      restoreSession: true,
+      sidebarWidth: 600,
     });
     expect(parsed).not.toHaveProperty("setTheme");
   });

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
+import { isImeKey } from "../../lib/keyboard";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { isTableTab, useSqlStore } from "../../stores/sqlStore";
 import { useTabStore } from "../../stores/tabStore";
@@ -144,7 +145,7 @@ export function SqlPanel() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeKey(e.nativeEvent)) {
                 e.preventDefault();
                 execute();
               }
@@ -154,11 +155,11 @@ export function SqlPanel() {
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            className="w-full h-28 shrink-0 px-3 py-2 font-mono text-[13px] resize-none outline-none border-b"
+            className="w-full h-28 shrink-0 px-3 py-2 font-mono text-[0.929rem] resize-none outline-none border-b"
             style={{ backgroundColor: "var(--viewer-bg)", borderColor: "var(--border-color)", color: "var(--text-primary)" }}
           />
           {error && (
-            <div role="alert" className="px-3 py-1.5 text-xs shrink-0 break-words" style={{ color: "#f87171" }}>
+            <div role="alert" className="px-3 py-1.5 text-xs shrink-0 break-words" style={{ color: "var(--danger)" }}>
               {error}
             </div>
           )}

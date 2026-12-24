@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -19,7 +19,10 @@ import { isDirectory } from "./lib/dirCommands";
 import { supportsLine } from "./lib/quickOpen";
 import { useFolderStore } from "./stores/folderStore";
 import { confirmCloseDirtyTabs, confirmUnsaved } from "./lib/confirmUnsaved";
+import { flushSession, restoreSession, startSavingSession } from "./lib/session";
+import { useSidebarStore } from "./stores/sidebarStore";
 import { reloadTabFromDisk } from "./lib/tabActions";
+import { createAutoReload } from "./lib/autoReload";
 import { enqueueReload, nextReload, type PendingReload } from "./lib/reloadQueue";
 import {
   useTabStore,
@@ -33,6 +36,7 @@ import type { RecentFile } from "./stores";
 import type { OpenRequest } from "./types";
 import { Toast } from "./components/Toast";
 import { errorMessage } from "./lib/errorUtils";
+import { dispatchMenuShortcut } from "./lib/menuShortcuts";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
@@ -72,6 +76,7 @@ async function handleOpenPath(
         format: info.format,
         isDirty: false,
         reloadCount: 0,
+        temporary,
       });
       setActiveTab(id);
     }
@@ -139,8 +144,10 @@ function toggleSqlPanel() {
   else open();
 }
 
+const { setOpen: setSidebarOpen, toggle: toggleSidebar } = useSidebarStore.getState();
+
 function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarOpen = useSidebarStore((state) => state.isOpen);
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>("files");
   const [searchFocusSeq, setSearchFocusSeq] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -158,19 +165,41 @@ function App() {
   const zoomLevel = useSettingsStore((state) => state.zoomLevel);
   const fontFamily = useSettingsStore((state) => state.fontFamily);
 
-  const handleFileChanged = useCallback(
-    (tabId: string, filePath: string) => {
-      setReloadQueue((q) => enqueueReload(q, { tabId, filePath }));
-    },
-    []
-  );
+  const autoReloadRef = useRef<ReturnType<typeof createAutoReload> | null>(null);
+  useEffect(() => {
+    const findTab = (tabId: string) => useTabStore.getState().tabs.find((t) => t.id === tabId);
+    const autoReload = createAutoReload({
+      // 表や PDF は読み直しに時間がかかるので、間隔を長めに空ける
+      intervalOf: (tabId) => (["text", "markdown"].includes(findTab(tabId)?.format ?? "") ? 1000 : 2000),
+      onReload: (tabId) => {
+        const tab = findTab(tabId);
+        if (!tab) return;
+        // 未保存の編集があるときだけ、捨ててよいかを尋ねる
+        if (tab.isDirty) setReloadQueue((q) => enqueueReload(q, { tabId, filePath: tab.filePath }));
+        else reloadTabFromDisk(tabId);
+      },
+    });
+    autoReloadRef.current = autoReload;
+    return () => autoReload.dispose();
+  }, []);
+  const handleFileChanged = useCallback((tabId: string) => autoReloadRef.current?.notify(tabId), []);
 
   useFileWatcher(handleFileChanged);
 
-  // 起動時にディスクから設定と最近ファイルを読み込む
+  // 起動時に、ディスクから設定と最近のファイルを読み込み、前回開いていたものを開き直す
+  const startupRef = useRef<Promise<void> | null>(null);
   useEffect(() => {
-    useSettingsStore.getState().loadFromDisk();
-    useRecentFilesStore.getState().loadFromDisk();
+    void useRecentFilesStore.getState().loadFromDisk();
+    startupRef.current ??= useSettingsStore.getState().loadFromDisk().then(restoreSession);
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void startupRef.current.then(() => {
+      if (!cancelled) stop = startSavingSession();
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
   }, []);
 
   // 起動時に更新チェック
@@ -210,8 +239,24 @@ function App() {
         .getState()
         .tabs.filter((t) => t.isDirty)
         .map((t) => t.title);
-      if (await confirmCloseDirtyTabs(dirtyTitles)) await getCurrentWindow().destroy();
+      if (!(await confirmCloseDirtyTabs(dirtyTitles))) return;
+      await flushSession();
+      await getCurrentWindow().destroy();
     }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // メニューバーの項目を、同じ働きのショートカットとして実行する
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen<string>("menu-shortcut", (event) => dispatchMenuShortcut(event.payload)).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
     });
@@ -289,15 +334,19 @@ function App() {
     "cmd+8": () => { const { tabs, setActiveTab } = useTabStore.getState(); if (tabs[7]) setActiveTab(tabs[7].id); },
     "cmd+9": () => { const { tabs, setActiveTab } = useTabStore.getState(); if (tabs[8]) setActiveTab(tabs[8].id); },
     // UI
-    "cmd+b": () => setSidebarOpen((prev) => !prev),
+    "cmd+b": toggleSidebar,
     // ズーム
+    // "+" の打ち方は配列で違う (US は Shift+=、JIS は Shift+;)。Shift を押しても
+    // key が "=" や ";" のままになる環境があるので、それも受ける
     "cmd++": () => useSettingsStore.getState().increaseZoom(),
+    "cmd+shift++": () => useSettingsStore.getState().increaseZoom(),
     "cmd+=": () => useSettingsStore.getState().increaseZoom(),
+    "cmd+shift+=": () => useSettingsStore.getState().increaseZoom(),
+    "cmd+shift+;": () => useSettingsStore.getState().increaseZoom(),
     "cmd+-": () => useSettingsStore.getState().decreaseZoom(),
     "cmd+0": () => useSettingsStore.getState().resetZoom(),
     "cmd+f": () => {
-      const { isOpen, setOpen } = useSearchStore.getState();
-      setOpen(!isOpen);
+      useSearchStore.getState().focusSearch();
     },
     "cmd+shift+f": () => {
       setSidebarOpen(true);
@@ -375,7 +424,9 @@ function App() {
           return;
         }
         unlisten = un;
-        // リスナー登録後に ready を通知し、コールドスタート分をフラッシュ
+        // 前回のタブを開き直してから ready を通知し、起動時に指定されたファイルを最後に表示する
+        await startupRef.current;
+        if (cancelled) return;
         await invoke("frontend_ready");
       } catch (err) {
         console.error("Failed to wire file-open associations:", err);
@@ -394,6 +445,9 @@ function App() {
       style={{ color: "var(--text-primary)" }}
     >
       <TitleBar
+        onSidebarClick={toggleSidebar}
+        sidebarOpen={sidebarOpen}
+        onSettingsClick={() => setSettingsOpen(true)}
         onRecentClick={() => setRecentMenuOpen((prev) => !prev)}
         onSqlClick={hasTable || sqlOpen ? toggleSqlPanel : undefined}
       >
@@ -420,6 +474,7 @@ function App() {
             <ViewerArea />
           ) : (
             <EmptyState
+              onOpenFolder={() => { void openFolderWithDialog(() => setSidebarOpen(true)); }}
               onOpenFile={async (path) => {
                 const { addTab, setActiveTab } = useTabStore.getState();
                 await handleOpenPath(path, addTab, setActiveTab);
