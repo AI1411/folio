@@ -691,7 +691,7 @@ pub(crate) fn column_letters(index: usize) -> String {
 /// 全シートのセルを検索する。行と列は、ビューアと同じく使用範囲の左上から数える。
 pub(crate) fn search_xlsx(
     path: &str,
-    regex: &regex::Regex,
+    target: &dyn crate::search_commands::Find,
 ) -> Result<crate::search_commands::FileHits, String> {
     use crate::search_commands::{FileHits, HitPlace};
 
@@ -725,7 +725,7 @@ pub(crate) fn search_xlsx(
                 sheet: Some(sheet_name.clone()),
             };
             let cell = convert_cell(&Data::from(value.clone()), format_code);
-            found.push(regex, &cell.value, place);
+            found.push(target, &cell.value, place);
         });
         match result {
             Ok(()) => read_any = true,

@@ -17,6 +17,7 @@ import { xlsxCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { compareForSort } from "../../lib/compareCellValues";
 import type { CellMatch } from "../../stores/searchStore";
+import { currentPlace, useTraceStore } from "../../stores/traceStore";
 import type { XlsxInfo, XlsxSheetData, XlsxCell, FilterCondition, ScrollPosition } from "../../types";
 
 function xlsxSortKey(cell: XlsxCell | undefined): string {
@@ -244,6 +245,36 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     const match = cellMatches[currentMatchIndex];
     if (match) scrollToRowRef.current?.(match.row, match.col);
   }, [isActive, currentMatchIndex, cellMatches]);
+
+  // 同じ値を追って移ってきたら、シートを切り替えてから、そのセルを選んで見える位置へ動かす
+  const traceSeq = useTraceStore((s) => s.jumpSeq);
+  useEffect(() => {
+    const trace = useTraceStore.getState();
+    if (!isActive || !sheetLoaded || !trace.jumping) return;
+    const place = currentPlace(trace, tabId);
+    if (place?.kind !== "cell" || place.row === null) return;
+    const hasSheet = tab?.info?.sheets.some((s) => s.name === place.sheet);
+    if (hasSheet && place.sheet !== tab?.activeSheetName) {
+      handleSheetSelect(place.sheet!);
+      return;
+    }
+    trace.finishJump();
+    // 固定行は常に見えている
+    if (place.row < frozenDisplayRows.length) return;
+    const row = rowNumbers.indexOf(place.row + 1);
+    if (row < 0) {
+      showInfo(
+        filters.length > 0
+          ? "絞り込みで隠れている行です。絞り込みを解除すると表示できます"
+          : "この箇所は表示できる範囲の外にあります"
+      );
+      return;
+    }
+    const cell = { row, col: place.col };
+    useXlsxStore.getState().setSelection(tabId, cell, cell);
+    scrollToRowRef.current?.(row, place.col);
+  }, [isActive, sheetLoaded, traceSeq, tabId, tab?.info, tab?.activeSheetName, handleSheetSelect,
+    rowNumbers, frozenDisplayRows, filters]);
 
   const searchMatchSet = useMemo(() => {
     const set = new Set<string>();

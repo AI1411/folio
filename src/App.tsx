@@ -43,6 +43,7 @@ import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
 import { SqlPanel } from "./components/sql/SqlPanel";
 import { isTableTab, useSqlStore } from "./stores/sqlStore";
+import { useTraceStore } from "./stores/traceStore";
 import { useImageStore } from "./stores/imageStore";
 import "./App.css";
 
@@ -357,10 +358,12 @@ function App() {
     "cmd+g": () => {
       const { isOpen, nextMatch } = useSearchStore.getState();
       if (isOpen) nextMatch();
+      else useTraceStore.getState().step(1);
     },
     "cmd+shift+g": () => {
       const { isOpen, prevMatch } = useSearchStore.getState();
       if (isOpen) prevMatch();
+      else useTraceStore.getState().step(-1);
     },
   });
 

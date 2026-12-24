@@ -11,6 +11,7 @@ import { keepScroll, keptScroll } from "../../lib/scrollMemory";
 import { useSearchStore } from "../../stores/searchStore";
 import { showWarning } from "../../stores/toastStore";
 import { isTreePath } from "../../lib/dataTree";
+import { useTraceStore } from "../../stores/traceStore";
 import { useTreeStore } from "../../stores/treeStore";
 import { useIsDark } from "../../hooks/useIsDark";
 import { TreeViewer } from "./TreeViewer";
@@ -228,6 +229,13 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     }
   }, [isActive, tabId, filePath, jumpSeq]);
 
+  // 同じ値を追って移ってきたときも、行で指せる表示にする
+  const traceJumping = useTraceStore((s) => s.jumping && s.current?.tabId === tabId);
+  if (isActive && traceJumping && pretty) setPretty(false);
+  useEffect(() => {
+    if (isActive && traceJumping && showTree) useTreeStore.getState().setShown(tabId, false);
+  }, [isActive, tabId, traceJumping, showTree]);
+
   useEffect(() => {
     const el = bodyRef.current;
     if (!el || !isActive || !ready) return;
@@ -367,6 +375,8 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
           }}
           className={`text-viewer flex-1 overflow-auto${wrap ? " text-viewer-wrap" : ""}`}
           data-testid="text-viewer-body"
+          data-trace="text"
+          data-trace-lines={pretty ? undefined : true}
         >
           {content ? (
             <div dangerouslySetInnerHTML={content} />

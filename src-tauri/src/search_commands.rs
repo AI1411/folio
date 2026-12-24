@@ -7,10 +7,15 @@
 use regex::Regex;
 use serde::Serialize;
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use crate::csv_commands::{build_csv_index, build_search_regex, read_rows_from_index};
+use crate::csv_commands::{
+    build_csv_index, build_search_regex, get_or_build_index, read_rows_from_index, CsvCache,
+    CsvIndex,
+};
 use crate::utils::{assert_regular_file, catch_panic, decode_file};
 
 /// 検索するファイル数の上限
@@ -77,10 +82,48 @@ pub struct FileHits {
     pub truncated: bool,
 }
 
+/// セルや行の文字から、最初に一致する範囲を探す
+pub(crate) trait Find {
+    fn find_in(&self, text: &str) -> Option<Range<usize>>;
+}
+
+impl Find for Regex {
+    /// `a*` のような空の一致は数えない
+    fn find_in(&self, text: &str) -> Option<Range<usize>> {
+        self.find_iter(text)
+            .find(|m| !m.is_empty())
+            .map(|m| m.range())
+    }
+}
+
+/// ID などの値を、別の値の一部としてではなく、まるごと現れる箇所だけで探す。
+/// 規則はフロントの valueRegex (src/lib/traceValue.ts) と揃える
+/// (tests/fixtures/value-cases.json で両方を検査する)。
+pub(crate) struct WholeValue(pub String);
+
+impl Find for WholeValue {
+    fn find_in(&self, text: &str) -> Option<Range<usize>> {
+        let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        // 値のすぐ隣から外側へ 2 文字を見て、続きの文字があるかを判定する
+        let joined = |mut outward: Box<dyn Iterator<Item = char> + '_>| match outward.next() {
+            Some('-') => outward.next().is_some_and(is_word),
+            Some('.') => outward.next().is_some_and(|c| c.is_ascii_digit()),
+            Some(c) => is_word(c),
+            None => false,
+        };
+        text.match_indices(self.0.as_str())
+            .map(|(start, m)| start..start + m.len())
+            .find(|range| {
+                !joined(Box::new(text[..range.start].chars().rev()))
+                    && !joined(Box::new(text[range.end..].chars()))
+            })
+    }
+}
+
 impl FileHits {
     /// 上限に達したら false を返す
-    pub(crate) fn push(&mut self, regex: &Regex, text: &str, place: HitPlace) -> bool {
-        let Some((before, matched, after)) = snippet(regex, text) else {
+    pub(crate) fn push(&mut self, target: &dyn Find, text: &str, place: HitPlace) -> bool {
+        let Some((before, matched, after)) = snippet(target, text) else {
             return true;
         };
         if self.hits.len() >= MAX_HITS {
@@ -105,10 +148,10 @@ fn take_chars(s: &str, max: usize) -> String {
     out
 }
 
-/// 最初に一致した部分と、その前後を短く切り出す。`a*` のような空の一致は数えない
-fn snippet(regex: &Regex, text: &str) -> Option<(String, String, String)> {
-    let m = regex.find_iter(text).find(|m| !m.is_empty())?;
-    let head = text[..m.start()].trim_start();
+/// 最初に一致した部分と、その前後を短く切り出す
+fn snippet(target: &dyn Find, text: &str) -> Option<(String, String, String)> {
+    let range = target.find_in(text)?;
+    let head = text[..range.start].trim_start();
     let skip = head.chars().count().saturating_sub(BEFORE_CHARS);
     let mut before: String = head.chars().skip(skip).collect();
     if skip > 0 {
@@ -116,8 +159,8 @@ fn snippet(regex: &Regex, text: &str) -> Option<(String, String, String)> {
     }
     Some((
         before,
-        take_chars(m.as_str(), MATCH_CHARS),
-        take_chars(text[m.end()..].trim_end(), AFTER_CHARS),
+        take_chars(&text[range.clone()], MATCH_CHARS),
+        take_chars(text[range.end..].trim_end(), AFTER_CHARS),
     ))
 }
 
@@ -258,7 +301,7 @@ pub fn list_search_files(
     })
 }
 
-fn search_lines(path: &Path, regex: &Regex) -> Result<FileHits, String> {
+fn search_lines(path: &Path, target: &dyn Find) -> Result<FileHits, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     if bytes.contains(&0) {
         return Err("バイナリファイルのため検索できません".to_string());
@@ -267,20 +310,15 @@ fn search_lines(path: &Path, regex: &Regex) -> Result<FileHits, String> {
     let mut found = FileHits::default();
     for (line, content) in text.split('\n').enumerate() {
         let content = content.strip_suffix('\r').unwrap_or(content);
-        if !found.push(regex, content, HitPlace::Line { line }) {
+        if !found.push(target, content, HitPlace::Line { line }) {
             break;
         }
     }
     Ok(found)
 }
 
-fn search_csv_cells(
-    path: &str,
-    delimiter: Option<String>,
-    regex: &Regex,
-) -> Result<FileHits, String> {
+fn search_csv_cells(index: &CsvIndex, target: &dyn Find) -> Result<FileHits, String> {
     const SCAN_CHUNK: usize = 2048;
-    let index = build_csv_index(path, delimiter)?;
     let place = |row: Option<usize>, col: usize| HitPlace::Cell {
         row,
         col,
@@ -289,19 +327,19 @@ fn search_csv_cells(
     };
     let mut found = FileHits::default();
     for (col, header) in index.headers.iter().enumerate() {
-        if !found.push(regex, header, place(None, col)) {
+        if !found.push(target, header, place(None, col)) {
             return Ok(found);
         }
     }
     let mut offset = 0;
     while offset < index.row_count() {
-        let rows = read_rows_from_index(&index, offset, SCAN_CHUNK)?;
+        let rows = read_rows_from_index(index, offset, SCAN_CHUNK)?;
         if rows.is_empty() {
             break;
         }
         for (i, row) in rows.iter().enumerate() {
             for (col, value) in row.iter().enumerate() {
-                if !found.push(regex, value, place(Some(offset + i), col)) {
+                if !found.push(target, value, place(Some(offset + i), col)) {
                     return Ok(found);
                 }
             }
@@ -309,6 +347,24 @@ fn search_csv_cells(
         offset += rows.len();
     }
     Ok(found)
+}
+
+fn search_path(
+    path: &str,
+    target: &dyn Find,
+    read_csv: impl FnOnce() -> Result<Arc<CsvIndex>, String>,
+) -> Result<FileHits, String> {
+    let p = Path::new(path);
+    let format = crate::detect_format(p, &[])?;
+    if assert_regular_file(p)? > MAX_FILE_SIZE {
+        return Err("100 MB を超えるため検索していません".to_string());
+    }
+    match format.as_str() {
+        "csv" | "tsv" => search_csv_cells(read_csv()?.as_ref(), target),
+        "xlsx" => crate::xlsx_commands::search_xlsx(path, target),
+        "markdown" | "text" => search_lines(p, target),
+        _ => Err(format!("検索できない形式です: {format}")),
+    }
 }
 
 /// 1 つのファイルを検索する。1 つのセルや 1 行に複数あっても 1 件と数える。
@@ -322,17 +378,29 @@ pub fn search_file(
 ) -> Result<FileHits, String> {
     catch_panic(move || {
         let regex = search_regex(&query, use_regex, case_sensitive)?;
-        let p = Path::new(&path);
-        let format = crate::detect_format(p, &[])?;
-        if assert_regular_file(p)? > MAX_FILE_SIZE {
-            return Err("100 MB を超えるため検索していません".to_string());
-        }
-        match format.as_str() {
-            "csv" | "tsv" => search_csv_cells(&path, delimiter, &regex),
-            "xlsx" => crate::xlsx_commands::search_xlsx(&path, &regex),
-            "markdown" | "text" => search_lines(p, &regex),
-            _ => Err(format!("検索できない形式です: {format}")),
-        }
+        search_path(&path, &regex, || {
+            build_csv_index(&path, delimiter).map(Arc::new)
+        })
+    })
+}
+
+/// 開いているファイルから、同じ値が現れるセルや行を探す。
+/// 値を選ぶたびに呼ばれるので、CSV はビューアが作った索引を使い回す。
+#[tauri::command(async)]
+pub fn find_value(
+    path: String,
+    value: String,
+    delimiter: Option<String>,
+    cache: tauri::State<'_, CsvCache>,
+) -> Result<FileHits, String> {
+    if value.is_empty() {
+        return Err("探す値がありません".to_string());
+    }
+    let cache = cache.inner();
+    catch_panic(move || {
+        search_path(&path, &WholeValue(value), || {
+            get_or_build_index(cache, &path, delimiter)
+        })
     })
 }
 
@@ -506,5 +574,50 @@ mod tests {
         assert!(run(write(&dir, "a.txt", b"x\0x")).is_err());
         assert!(run(write(&dir, "a.exe", b"x")).is_err());
         assert!(run(write(&dir, "a.png", b"x")).is_err());
+    }
+
+    /// フロント (traceValue.ts) も同じ value-cases.json を読む。
+    #[test]
+    fn whole_value_follows_the_rules_shared_with_the_frontend() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            value: String,
+            text: String,
+            found: bool,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../tests/fixtures/value-cases.json")).unwrap();
+        for case in cases {
+            assert_eq!(
+                WholeValue(case.value.clone()).find_in(&case.text).is_some(),
+                case.found,
+                "{} / {}",
+                case.value,
+                case.text
+            );
+        }
+    }
+
+    #[test]
+    fn whole_value_skips_partial_matches_in_csv_and_text() {
+        let dir = temp_dir();
+        let target = WholeValue("ORD-1042".into());
+        let run = |path: String| {
+            let read = || build_csv_index(&path, None).map(Arc::new);
+            search_path(&path, &target, read)
+                .unwrap()
+                .hits
+                .into_iter()
+                .map(|h| h.place)
+                .collect::<Vec<_>>()
+        };
+        let csv = write(
+            &dir,
+            "a.csv",
+            b"id,memo\nORD-10421,x\nORD-1042,y\n3,re: ORD-1042.\n",
+        );
+        assert_eq!(run(csv), [cell(Some(1), 0, "id"), cell(Some(2), 1, "memo")]);
+        let log = write(&dir, "a.log", b"id=XORD-1042\nid=ORD-10420 id=ORD-1042,\n");
+        assert_eq!(run(log), [HitPlace::Line { line: 1 }]);
     }
 }
