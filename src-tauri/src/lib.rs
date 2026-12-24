@@ -247,6 +247,7 @@ pub fn run() {
             search_commands::list_search_files,
             search_commands::list_folder_files,
             search_commands::search_file,
+            search_commands::find_value,
             sql_commands::sql_tables,
             sql_commands::sql_columns,
             sql_commands::run_sql,

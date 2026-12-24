@@ -219,11 +219,11 @@ function Tree({ tabId, roots, isActive }: { tabId: string; roots: DataRoot[]; is
                   <span className="tree-chevron-space" />
                 )}
                 {row.label !== "" && (
-                  <span className={isKey ? "tree-key" : "tree-index"}>
+                  <span className={isKey ? "tree-key" : "tree-index"} data-trace={isKey ? "cell" : undefined}>
                     {isKey ? <Marked text={row.label} regex={regex} current={isCurrent} /> : row.label}
                   </span>
                 )}
-                <span data-kind={row.node.kind}>
+                <span data-kind={row.node.kind} data-trace={isContainer ? undefined : "cell"}>
                   {isContainer ? value : <Marked text={value} regex={regex} current={isCurrent} />}
                 </span>
               </div>

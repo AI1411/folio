@@ -47,6 +47,7 @@ import { traceFrom } from "./components/trace/NumberMenu";
 import { pickSelectedNumber } from "./lib/pickNumber";
 import { useNumberTraceStore } from "./stores/numberTraceStore";
 import { isTableTab, useSqlStore } from "./stores/sqlStore";
+import { useTraceStore } from "./stores/traceStore";
 import { useImageStore } from "./stores/imageStore";
 import "./App.css";
 
@@ -368,10 +369,12 @@ function App() {
     "cmd+g": () => {
       const { isOpen, nextMatch } = useSearchStore.getState();
       if (isOpen) nextMatch();
+      else useTraceStore.getState().step(1);
     },
     "cmd+shift+g": () => {
       const { isOpen, prevMatch } = useSearchStore.getState();
       if (isOpen) prevMatch();
+      else useTraceStore.getState().step(-1);
     },
   });
 
