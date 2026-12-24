@@ -178,16 +178,9 @@ fn record_file(dir: &Path, path: &str, part: &str) -> PathBuf {
 /// 壊れていたり形式が古かったりする記録は、無いものとして扱う
 fn load_record(file: &Path) -> Option<Vec<u64>> {
     let bytes = fs::read(file).ok()?;
-    let body = bytes.strip_prefix(MAGIC)?;
-    if body.len() % 8 != 0 {
-        return None;
-    }
-    let units = body.chunks_exact(8);
-    Some(
-        units
-            .map(|c| u64::from_le_bytes(c.try_into().expect("8 バイトずつ区切っている")))
-            .collect(),
-    )
+    let (units, rest) = bytes.strip_prefix(MAGIC)?.as_chunks::<8>();
+    rest.is_empty()
+        .then(|| units.iter().map(|c| u64::from_le_bytes(*c)).collect())
 }
 
 fn save_record(file: &Path, units: &[u64]) -> Result<(), String> {
