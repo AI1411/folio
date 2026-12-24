@@ -408,6 +408,8 @@ export function VirtualTable({
           return (
             <div
               key={i}
+              data-trace="cell"
+              data-trace-pos={`h:${i}`}
               className="relative flex items-center overflow-hidden"
               style={{
                 width: getColWidth(i),
@@ -518,6 +520,8 @@ export function VirtualTable({
           {renderColumns((colIdx) => (
             <div
               key={colIdx}
+              data-trace="cell"
+              data-trace-pos={`${frozenIdx}:${colIdx}`}
               className={`flex items-center px-2 text-xs overflow-hidden ${layout.numeric[colIdx] ? "justify-end" : ""}`}
               style={{
                 width: getColWidth(colIdx),
@@ -544,6 +548,7 @@ export function VirtualTable({
       >
         {rowVirtualizer.getVirtualItems().map((virtualRow) => {
           const row = rows[virtualRow.index];
+          const rowNumber = rowNumbers?.[virtualRow.index] ?? virtualRow.index + 1 + (frozenRowCount ?? 0);
           return (
             <div
               key={virtualRow.key}
@@ -578,7 +583,7 @@ export function VirtualTable({
                   backgroundColor: "var(--tabbar-bg)",
                 }}
               >
-                {rowNumbers?.[virtualRow.index] ?? virtualRow.index + 1 + (frozenRowCount ?? 0)}
+                {rowNumber}
               </div>
 
               {/* Cells */}
@@ -593,6 +598,8 @@ export function VirtualTable({
                 return (
                   <div
                     key={colIdx}
+                    data-trace="cell"
+                    data-trace-pos={`${rowNumber - 1}:${colIdx}`}
                     className={`flex items-center px-2 text-xs overflow-hidden cursor-default ${layout.numeric[colIdx] ? "justify-end" : ""}`}
                     style={{
                       width: getColWidth(colIdx),

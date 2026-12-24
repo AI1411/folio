@@ -55,6 +55,7 @@ describe("parseSettings (保存された設定の検査)", () => {
       pdfSettings: { defaultViewMode: "double" },
       markdownSettings: null,
       restoreSession: "yes",
+      traceOnClick: 0,
       sidebarWidth: 5000,
     });
     expect(parsed).toEqual({
@@ -65,6 +66,7 @@ describe("parseSettings (保存された設定の検査)", () => {
       pdfSettings: { defaultViewMode: "continuous" },
       markdownSettings: { defaultView: "preview" },
       restoreSession: true,
+      traceOnClick: true,
       sidebarWidth: 600,
     });
     expect(parsed).not.toHaveProperty("setTheme");

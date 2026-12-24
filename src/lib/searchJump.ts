@@ -1,8 +1,6 @@
 import { useSearchStore } from "../stores/searchStore";
 import { showInfo } from "../stores/toastStore";
 import type { HitPlace } from "../types";
-import { buildRegex } from "./searchHighlight";
-import type { SearchOptions } from "../stores/searchStore";
 
 /** フォルダ内検索の結果や、行番号の指定で開いた場所。このファイル宛てで、種類が合うときだけ返す */
 export function jumpPlace<K extends HitPlace["kind"]>(
@@ -38,15 +36,18 @@ function commonPrefix(a: string, b: string): number {
 const reverse = (s: string) => Array.from(s).reverse().join("");
 
 /** 一致した箇所の前後の文字 (前は、近い順になるよう逆向き) */
-function markContext(mark: HTMLElement, root: HTMLElement): { before: string; after: string } {
+function markContext(mark: HTMLElement | Range, root: Element): { before: string; after: string } {
+  const found = mark instanceof Range ? mark : document.createRange();
+  if (mark instanceof HTMLElement) found.selectNode(mark);
+  const inner = mark instanceof Range ? mark.startContainer.parentElement : mark;
   const block =
-    mark.closest<HTMLElement>(".line, p, li, td, th, h1, h2, h3, h4, h5, h6, dt, dd, pre, blockquote") ?? root;
+    inner?.closest(".line, p, li, tr, h1, h2, h3, h4, h5, h6, dt, dd, pre, blockquote") ?? root;
   const range = document.createRange();
   range.selectNodeContents(block);
-  range.setEndBefore(mark);
+  range.setEnd(found.startContainer, found.startOffset);
   const before = range.toString();
   range.selectNodeContents(block);
-  range.setStartAfter(mark);
+  range.setStart(found.endContainer, found.endOffset);
   return { before: reverse(strip(before)), after: strip(range.toString()) };
 }
 
@@ -56,16 +57,15 @@ function markContext(mark: HTMLElement, root: HTMLElement): { before: string; af
  * リンク先の URL のようにプレビューに出ない箇所なら -1。
  */
 export function findMarkForLine(
-  marks: HTMLElement[],
-  root: HTMLElement,
+  marks: (HTMLElement | Range)[],
+  root: Element,
   source: string,
   line: number,
-  query: string,
-  options: SearchOptions
+  regex: RegExp | null
 ): number {
   const lines = source.split("\n");
   const text = lines[line] ?? "";
-  const found = buildRegex(query, options)?.exec(text);
+  const found = regex?.exec(text);
   if (!found || marks.length === 0) return -1;
   const before = reverse(strip(text.slice(0, found.index)));
   const after = strip(text.slice(found.index + found[0].length));

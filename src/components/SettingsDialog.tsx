@@ -87,6 +87,7 @@ export function SettingsDialog({ onClose }: Props) {
     pdfSettings, setPdfSettings,
     markdownSettings, setMarkdownSettings,
     restoreSession, setRestoreSession,
+    traceOnClick, setTraceOnClick,
   } = useSettingsStore();
 
   // フォーカス初期化
@@ -209,6 +210,15 @@ export function SettingsDialog({ onClose }: Props) {
                     aria-label="前回開いていたファイルを起動時に開く"
                     checked={restoreSession}
                     onChange={(e) => setRestoreSession(e.target.checked)}
+                    style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+                  />
+                </SettingRow>
+                <SettingRow label="ID を押すと、開いているファイルの同じ値を光らせる">
+                  <input
+                    type="checkbox"
+                    aria-label="ID を押すと、開いているファイルの同じ値を光らせる"
+                    checked={traceOnClick}
+                    onChange={(e) => setTraceOnClick(e.target.checked)}
                     style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
                   />
                 </SettingRow>

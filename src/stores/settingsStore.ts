@@ -27,6 +27,8 @@ interface SettingsState {
   markdownSettings: MarkdownSettings;
   /** 起動時に、前回開いていたファイルを開き直す */
   restoreSession: boolean;
+  /** ID などを押したときに、開いているファイルの同じ値を光らせる */
+  traceOnClick: boolean;
   /** 利用者がドラッグで決めたサイドバーの幅 (px)。null なら表示中の内容に合わせた既定の幅 */
   sidebarWidth: number | null;
   setTheme: (theme: Theme) => void;
@@ -39,6 +41,7 @@ interface SettingsState {
   setPdfSettings: (s: Partial<PdfSettings>) => void;
   setMarkdownSettings: (s: Partial<MarkdownSettings>) => void;
   setRestoreSession: (restoreSession: boolean) => void;
+  setTraceOnClick: (traceOnClick: boolean) => void;
   setSidebarWidth: (width: number | null) => void;
   loadFromDisk: () => Promise<void>;
   saveToDisk: () => Promise<void>;
@@ -60,6 +63,7 @@ interface PersistedSettings {
   pdfSettings: PdfSettings;
   markdownSettings: MarkdownSettings;
   restoreSession: boolean;
+  traceOnClick: boolean;
   sidebarWidth: number | null;
 }
 
@@ -74,6 +78,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   pdfSettings: { defaultViewMode: "continuous" },
   markdownSettings: { defaultView: "preview" },
   restoreSession: true,
+  traceOnClick: true,
   sidebarWidth: null,
 };
 
@@ -121,6 +126,7 @@ export function parseSettings(value: unknown): PersistedSettings {
       ),
     },
     restoreSession: typeof s.restoreSession === "boolean" ? s.restoreSession : DEFAULT_SETTINGS.restoreSession,
+    traceOnClick: typeof s.traceOnClick === "boolean" ? s.traceOnClick : DEFAULT_SETTINGS.traceOnClick,
     sidebarWidth:
       typeof s.sidebarWidth === "number" && Number.isFinite(s.sidebarWidth) ? clampSidebar(s.sidebarWidth) : null,
   };
@@ -181,6 +187,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
   },
 
+  setTraceOnClick: (traceOnClick) => {
+    set({ traceOnClick });
+    get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
+  },
+
   setSidebarWidth: (width) => {
     set({ sidebarWidth: width === null ? null : clampSidebar(width) });
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
@@ -211,6 +222,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       pdfSettings: s.pdfSettings,
       markdownSettings: s.markdownSettings,
       restoreSession: s.restoreSession,
+      traceOnClick: s.traceOnClick,
       sidebarWidth: s.sidebarWidth,
     };
     await invoke("save_app_data", {

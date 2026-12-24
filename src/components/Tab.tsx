@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Tab } from "../stores/tabStore";
+import { useTraceStore } from "../stores/traceStore";
 import { FileTypeIcon } from "./FileTypeIcon";
 
 interface TabProps {
@@ -28,6 +29,7 @@ export function Tab({
   onDragOver,
   onDrop,
 }: TabProps) {
+  const traced = useTraceStore((s) => s.files[tab.id]);
   const tabRef = useRef<HTMLDivElement>(null);
 
   // タブが多くて画面の外にあるときも、選んだタブが見えるようにする
@@ -71,6 +73,14 @@ export function Tab({
         {tab.title}
         {folder && <span className="ml-1.5 opacity-70">{folder}</span>}
       </span>
+
+      {/* 追っている値が見つかった数 */}
+      {traced && traced.places.length > 0 && (
+        <span className="trace-count shrink-0" title="同じ値がある箇所の数">
+          {traced.places.length}
+          {traced.truncated && "+"}
+        </span>
+      )}
 
       {/* 未保存ドット */}
       {tab.isDirty && (
