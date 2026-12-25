@@ -4,6 +4,7 @@ import { useFolderStore } from "../stores/folderStore";
 import { usePdfStore } from "../stores/pdfStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useSidebarStore } from "../stores/sidebarStore";
+import { useSqliteStore } from "../stores/sqliteStore";
 import { useTabStore, type Tab } from "../stores/tabStore";
 import { showInfo } from "../stores/toastStore";
 import { useXlsxStore } from "../stores/xlsxStore";
@@ -21,7 +22,7 @@ const SETTLE_MS = 3000;
 interface SavedTab {
   path: string;
   scroll?: ScrollPosition;
-  /** Excel のシート名 */
+  /** Excel のシート名か、SQLite の表の名前 */
   sheet?: string;
   /** PDF のページ (1 始まり) */
   page?: number;
@@ -79,6 +80,8 @@ function savedTab(tab: Tab): SavedTab {
       const sheet = useXlsxStore.getState().tabs[tab.id];
       return { path, scroll: sheet?.scroll ?? undefined, sheet: sheet?.activeSheetName ?? undefined };
     }
+    case "sqlite":
+      return { path, sheet: useSqliteStore.getState().tables[tab.id] };
     case "pdf":
       return { path, page: usePdfStore.getState().tabs[tab.id]?.currentPage };
     default:
@@ -110,6 +113,8 @@ function seedViewer(tabId: string, format: FileInfo["format"], saved: SavedTab):
     useXlsxStore.setState((s) => ({
       tabs: { ...s.tabs, [tabId]: { ...s.tabs[tabId], scroll, activeSheetName: saved.sheet ?? null } },
     }));
+  } else if (format === "sqlite") {
+    if (saved.sheet) useSqliteStore.getState().setTable(tabId, saved.sheet);
   } else if (format === "pdf") {
     usePdfStore.getState().initTab(tabId);
     if (saved.page) usePdfStore.getState().setCurrentPage(tabId, saved.page);
@@ -207,6 +212,7 @@ export function startSavingSession(): () => void {
     useSidebarStore.subscribe(schedule),
     useCsvStore.subscribe(schedule),
     useXlsxStore.subscribe(schedule),
+    useSqliteStore.subscribe(schedule),
     usePdfStore.subscribe(schedule),
     useSettingsStore.subscribe(schedule),
     onScrollKept(schedule),

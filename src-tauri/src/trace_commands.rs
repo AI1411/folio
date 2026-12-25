@@ -87,7 +87,7 @@ fn describe(loaded: &LoadedTable, engine: &Engine, index: usize, c: Candidate) -
         Some(column) => format!("SUM({})", loaded.columns[column].sql),
         None => "COUNT(*)".to_string(),
     };
-    let row_id = row_id_name(&loaded.columns);
+    let row_id = row_id_name(&loaded.columns).filter(|_| engine.has_row_numbers(index));
     let selected = row_id.map_or("*".to_string(), |id| format!("{id}, *"));
     TraceCandidate {
         table: table.name.clone(),

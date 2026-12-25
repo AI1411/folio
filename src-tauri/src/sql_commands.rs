@@ -1,6 +1,7 @@
-//! 開いている CSV / TSV / Excel を SQL の表として扱う。
+//! 開いている CSV / TSV / Excel / SQLite を SQL の表として扱う。
 //!
 //! SQLite の一時データベースへ、問い合わせに出てきた表だけを写してから実行する。
+//! SQLite のファイルは写さずに、読み取り専用でつなぐ。
 //! 元のファイルは読むだけで、利用者の SQL も SELECT だけを許可する。
 
 use icu_normalizer::ComposingNormalizerBorrowed;
@@ -21,6 +22,7 @@ use crate::csv_commands::{
     ExportEncoding, FileStamp,
 };
 use crate::number_trace;
+use crate::sqlite_commands::{explain, is_sqlite, list_tables, readonly_uri, wal_stamp};
 use crate::utils::catch_panic;
 use crate::xlsx_commands::{column_letters, read_sheet_cells, read_xlsx, SheetCells, XlsxCell};
 
@@ -46,7 +48,10 @@ pub struct SqlFile {
 #[derive(Debug, Serialize, Clone, PartialEq)]
 pub struct SqlTable {
     pub name: String,
+    /// SQL にそのまま書ける形 (必要なら "" で囲む)
+    pub sql: String,
     pub path: String,
+    /// Excel のシート名か、SQLite の表の名前
     pub sheet: Option<String>,
 }
 
@@ -179,7 +184,7 @@ fn table_name_for(text: &str) -> String {
     }
 }
 
-fn quote_identifier(name: &str) -> String {
+pub(crate) fn quote_identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
@@ -322,6 +327,21 @@ impl ColumnKind {
     }
 }
 
+/// SQLite の表に書かれた型を、SQLite と同じ規則で分ける
+fn declared_kind(declared: &str) -> &'static str {
+    let declared = declared.to_ascii_uppercase();
+    let has = |words: &[&str]| words.iter().any(|w| declared.contains(w));
+    if has(&["INT"]) {
+        "integer"
+    } else if has(&["CHAR", "CLOB", "TEXT", "DATE", "TIME", "JSON", "UUID"]) {
+        "text"
+    } else if has(&["REAL", "FLOA", "DOUB", "NUM", "DEC"]) {
+        "real"
+    } else {
+        "mixed"
+    }
+}
+
 /// CREATE TABLE に書く型。混在する列に型を付けると、SQLite が値を変換してしまう
 fn declared_type(kind: &str) -> &'static str {
     match kind {
@@ -362,10 +382,42 @@ pub(crate) struct LoadedTable {
     pub(crate) columns: Vec<SqlColumn>,
 }
 
+/// 開いているファイルの種類
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum FileKind {
+    Csv,
+    Xlsx,
+    Sqlite,
+}
+
+impl FileKind {
+    fn of(path: &str) -> Self {
+        let ext = Path::new(path).extension().unwrap_or_default();
+        if is_sqlite(Path::new(path)) {
+            Self::Sqlite
+        } else if ext.eq_ignore_ascii_case("xlsx") {
+            Self::Xlsx
+        } else {
+            Self::Csv
+        }
+    }
+}
+
+/// ファイルが変わったかを見分ける印。後ろは SQLite の -wal ファイルのもの
+type Stamp = (FileStamp, Option<FileStamp>);
+
+/// 読み取り専用でつないだ SQLite のファイル
+struct Attached {
+    path: String,
+    stamp: Stamp,
+    schema: String,
+}
+
 struct Source {
     table: SqlTable,
+    kind: FileKind,
     delimiter: Option<String>,
-    stamp: FileStamp,
+    stamp: Stamp,
     /// 読み込み済みなら列の情報
     info: Option<SqlTableInfo>,
 }
@@ -375,6 +427,9 @@ pub(crate) struct Engine {
     control: Arc<Control>,
     sources: Vec<Source>,
     errors: Vec<SqlFileError>,
+    attached: Vec<Attached>,
+    /// つなぐたびに増やし、別の名前を付ける
+    attach_count: usize,
 }
 
 impl Engine {
@@ -385,6 +440,8 @@ impl Engine {
             conn.execute_batch(
                 "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -65536;",
             )?;
+            // 受け取った SQLite ファイルのビューなどから、危険な関数を呼ばせない
+            conn.execute_batch("PRAGMA trusted_schema = OFF")?;
             // 既定では、存在しない列を "" で囲むと文字列として扱われ、書き間違いに気づけない
             conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)?;
             // CSV の "1,234" や "12%" を含む文字の列を、問い合わせの中で数値にする
@@ -435,14 +492,17 @@ impl Engine {
             control,
             sources: Vec::new(),
             errors: Vec::new(),
+            attached: Vec::new(),
+            attach_count: 0,
         })
     }
 
     fn drop_table(&mut self, name: &str) -> Result<(), String> {
         self.control.cleaning.store(true, Ordering::Relaxed);
-        let result = self
-            .conn
-            .execute_batch(&format!("DROP TABLE IF EXISTS {}", quote_identifier(name)));
+        let result = self.conn.execute_batch(&format!(
+            "DROP VIEW IF EXISTS temp.{name}; DROP TABLE IF EXISTS main.{name}",
+            name = quote_identifier(name)
+        ));
         self.control.cleaning.store(false, Ordering::Relaxed);
         result.map_err(|e| e.to_string())
     }
@@ -452,33 +512,39 @@ impl Engine {
     fn sync(&mut self, files: &[SqlFile]) -> Result<(), String> {
         let mut old = std::mem::take(&mut self.sources);
         self.errors.clear();
-        let mut listed: Vec<(&SqlFile, FileStamp, Vec<Option<String>>)> = Vec::new();
+        let mut listed: Vec<(&SqlFile, FileKind, Stamp, Vec<Option<String>>)> = Vec::new();
         for file in files {
             if listed.iter().any(|(f, ..)| f.path == file.path) {
                 continue;
             }
             let sheets = file_stamp(&file.path).and_then(|stamp| {
+                let kind = FileKind::of(&file.path);
+                let wal = (kind == FileKind::Sqlite).then(|| wal_stamp(&file.path));
+                let stamp = (stamp, wal.flatten());
                 let known: Vec<Option<String>> = old
                     .iter()
                     .filter(|s| s.table.path == file.path && s.stamp == stamp)
                     .map(|s| s.table.sheet.clone())
                     .collect();
                 if !known.is_empty() {
-                    return Ok((stamp, known));
+                    return Ok((kind, stamp, known));
                 }
-                let is_xlsx = Path::new(&file.path)
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"));
-                let sheets = if is_xlsx {
-                    let info = read_xlsx(file.path.clone())?;
-                    info.sheets.into_iter().map(|s| Some(s.name)).collect()
-                } else {
-                    vec![None]
+                let sheets = match kind {
+                    FileKind::Csv => vec![None],
+                    FileKind::Xlsx => {
+                        let info = read_xlsx(file.path.clone())?;
+                        info.sheets.into_iter().map(|s| Some(s.name)).collect()
+                    }
+                    FileKind::Sqlite => {
+                        let schema = self.attach(&file.path, stamp)?;
+                        let tables = list_tables(&self.conn, &schema).map_err(explain)?;
+                        tables.into_iter().map(|(name, _)| Some(name)).collect()
+                    }
                 };
-                Ok((stamp, sheets))
+                Ok((kind, stamp, sheets))
             });
             match sheets {
-                Ok((stamp, sheets)) => listed.push((file, stamp, sheets)),
+                Ok((kind, stamp, sheets)) => listed.push((file, kind, stamp, sheets)),
                 Err(message) => self.errors.push(SqlFileError {
                     path: file.path.clone(),
                     message,
@@ -489,7 +555,7 @@ impl Engine {
         // 引き継ぐ名前を先に押さえてから、新しい表に名前を付ける
         let mut used = HashSet::new();
         let mut next: Vec<(Source, bool)> = Vec::new();
-        for (file, stamp, sheets) in listed {
+        for (file, kind, stamp, sheets) in listed {
             let stem = Path::new(&file.path)
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -508,13 +574,21 @@ impl Engine {
                             self.drop_table(name.as_deref().unwrap_or_default())?;
                         }
                         let base = match &sheet {
+                            // SQL を書き慣れた名前のまま使えるようにする
+                            Some(table) if kind == FileKind::Sqlite => table.clone(),
                             Some(sheet) if !single => format!("{stem}_{sheet}"),
                             _ => stem.clone(),
                         };
                         let named = name.is_some();
+                        let name = name.unwrap_or_else(|| match kind {
+                            FileKind::Sqlite => base,
+                            _ => table_name_for(&base),
+                        });
                         let source = Source {
+                            kind,
                             table: SqlTable {
-                                name: name.unwrap_or_else(|| table_name_for(&base)),
+                                sql: sql_identifier(&name),
+                                name,
                                 path: file.path.clone(),
                                 sheet,
                             },
@@ -543,11 +617,92 @@ impl Engine {
             .map(|(mut source, named)| {
                 if !named {
                     source.table.name = unique_name(source.table.name, &mut used);
+                    source.table.sql = sql_identifier(&source.table.name);
                 }
                 source
             })
             .collect();
+        self.detach_unused()
+    }
+
+    /// SQLite のファイルをつなぎ、SQL の中で指すための名前を返す
+    fn attach(&mut self, path: &str, stamp: Stamp) -> Result<String, String> {
+        let known = |a: &&Attached| a.path == path && a.stamp == stamp;
+        if let Some(attached) = self.attached.iter().find(known) {
+            return Ok(attached.schema.clone());
+        }
+        let uri = readonly_uri(path)?;
+        self.attach_count += 1;
+        let schema = format!("folio_db_{}", self.attach_count);
+        self.conn
+            .execute(&format!("ATTACH ?1 AS {schema}"), [uri])
+            .map_err(|e| match sqlite_message(&e) {
+                m if m.contains("too many attached") => {
+                    "SQL で同時に使える SQLite のファイルは 10 個までです".to_string()
+                }
+                _ => explain(e),
+            })?;
+        self.attached.push(Attached {
+            path: path.to_string(),
+            stamp,
+            schema: schema.clone(),
+        });
+        Ok(schema)
+    }
+
+    /// 閉じたファイルや、つないだ後に変わったファイルを切り離す
+    fn detach_unused(&mut self) -> Result<(), String> {
+        let (used, unused): (Vec<_>, Vec<_>) = std::mem::take(&mut self.attached)
+            .into_iter()
+            .partition(|a| {
+                self.sources
+                    .iter()
+                    .any(|s| s.table.path == a.path && s.stamp == a.stamp)
+            });
+        self.attached = used;
+        for Attached { schema, .. } in unused {
+            self.conn
+                .execute_batch(&format!("DETACH {schema}"))
+                .map_err(explain)?;
+        }
         Ok(())
+    }
+
+    /// つないだファイルの表を、ほかの表と同じように名前だけで指せるようにする
+    fn load_attached(&mut self, index: usize) -> Result<SqlTableInfo, String> {
+        let source = &self.sources[index];
+        let (path, stamp) = (source.table.path.clone(), source.stamp);
+        let original = source.table.sheet.clone().unwrap_or_default();
+        let view = quote_identifier(&source.table.name);
+        let schema = self.attach(&path, stamp)?;
+        let table = format!("{schema}.{}", quote_identifier(&original));
+        self.conn
+            .execute_batch(&format!("CREATE TEMP VIEW {view} AS SELECT * FROM {table}"))
+            .map_err(explain)?;
+        let mut columns = self
+            .conn
+            .prepare("SELECT name, type FROM pragma_table_xinfo(?1, ?2) WHERE hidden <> 1")
+            .map_err(explain)?;
+        let columns = columns
+            .query_map([&original, &schema], |row| {
+                let name: String = row.get(0)?;
+                let declared: String = row.get(1)?;
+                Ok(SqlColumn {
+                    sql: sql_identifier(&name),
+                    name,
+                    kind: declared_kind(&declared),
+                })
+            })
+            .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+            .map_err(explain)?;
+        let rows: i64 = self
+            .conn
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .map_err(explain)?;
+        Ok(SqlTableInfo {
+            columns,
+            rows: rows as usize,
+        })
     }
 
     fn find(&self, name: &str) -> Option<usize> {
@@ -564,6 +719,7 @@ impl Engine {
         }
         let name = source.table.name.clone();
         let result = match &source.table.sheet {
+            Some(_) if source.kind == FileKind::Sqlite => self.load_attached(index),
             None => {
                 let index = get_or_build_index(cache, &source.table.path, source.delimiter.clone());
                 index.and_then(|index| self.load_csv(&name, &index))
@@ -601,6 +757,11 @@ impl Engine {
 
     pub(crate) fn table(&self, index: usize) -> &SqlTable {
         &self.sources[index].table
+    }
+
+    /// 表の行に、元のファイルでの行番号があるか
+    pub(crate) fn has_row_numbers(&self, index: usize) -> bool {
+        self.sources[index].kind != FileKind::Sqlite
     }
 
     pub(crate) fn keep_going(&self) -> bool {
@@ -896,6 +1057,8 @@ impl Engine {
             _ if error.sqlite_error_code() == Some(ErrorCode::OperationInterrupted) => {
                 CANCELLED.to_string()
             }
+            // つないだ SQLite の表は、ビューを通して見せている
+            _ if sqlite_message(error).ends_with("because it is a view") => ONLY_SELECT.to_string(),
             _ => {
                 let message = sqlite_message(error);
                 match message.strip_prefix("no such column: ") {
@@ -969,7 +1132,7 @@ impl Engine {
     }
 }
 
-fn sqlite_message(error: &rusqlite::Error) -> String {
+pub(crate) fn sqlite_message(error: &rusqlite::Error) -> String {
     match error {
         rusqlite::Error::SqlInputError { msg, .. } => msg.clone(),
         rusqlite::Error::SqliteFailure(_, Some(msg)) => msg.clone(),
@@ -983,7 +1146,7 @@ fn missing_table(error: &rusqlite::Error) -> Option<String> {
     Some(name.strip_prefix("main.").unwrap_or(name).to_string())
 }
 
-fn cell_text(value: ValueRef<'_>) -> Option<String> {
+pub(crate) fn cell_text(value: ValueRef<'_>) -> Option<String> {
     match value {
         ValueRef::Null => None,
         ValueRef::Integer(n) => Some(n.to_string()),
@@ -1506,5 +1669,78 @@ mod tests {
         assert_eq!(real_text(-2.0), "-2");
         assert_eq!(real_text(0.0), "0");
         assert_eq!(real_text(1e300), "1e300");
+    }
+
+    #[test]
+    fn sqlite_files_join_with_csv_and_follow_changes() {
+        let (dir, db) = crate::sqlite_commands::tests::make_db(
+            "engine",
+            "CREATE TABLE users (id INTEGER, name TEXT, score NUMERIC);
+             INSERT INTO users VALUES (1, 'x', 1.5), (2, 'y', 2);
+             CREATE TABLE \"order items\" (id INT); INSERT INTO \"order items\" VALUES (7);
+             CREATE VIEW named AS SELECT name FROM users;",
+        );
+        let csv = dir.join("sales.csv").to_string_lossy().into_owned();
+        std::fs::write(&csv, "user_id,amount\n1,100\n1,50\n2,10\n").unwrap();
+        let cache = CsvCache::default();
+        let state = SqlState::default();
+        let file = |path: &str| SqlFile {
+            path: path.into(),
+            delimiter: None,
+        };
+        let files = [file(&csv), file(&db)];
+        let run = |files: &[SqlFile], sql: &str| {
+            state.with_engine(files, |e| {
+                e.run(sql, &cache, 100, 1_000_000).map(|r| r.rows)
+            })
+        };
+        let names = state
+            .with_engine(&files, |e| {
+                let info = e.load(e.find("users").unwrap(), &cache)?;
+                assert_eq!(info.rows, 2);
+                let kinds: Vec<_> = info.columns.iter().map(|c| c.kind).collect();
+                assert_eq!(kinds, ["integer", "text", "real"]);
+                Ok(e.sources
+                    .iter()
+                    .map(|s| s.table.sql.clone())
+                    .collect::<Vec<_>>())
+            })
+            .unwrap();
+        assert_eq!(names, ["sales", "\"order items\"", "users", "named"]);
+        let joined = "SELECT name, SUM(amount) FROM sales JOIN users ON user_id = id GROUP BY name";
+        let row = |a: &str, b: &str| vec![Some(a.to_string()), Some(b.to_string())];
+        assert_eq!(
+            run(&files, joined).unwrap(),
+            [row("x", "150"), row("y", "10")]
+        );
+        assert_eq!(
+            run(&files, "SELECT * FROM \"order items\"").unwrap().len(),
+            1
+        );
+        assert_eq!(run(&files, "SELECT * FROM named").unwrap().len(), 2);
+        // 元のファイルは、つないだ名前を使っても変えられない
+        for sql in ["DELETE FROM users", "DELETE FROM folio_db_1.users"] {
+            assert_eq!(run(&files, sql).unwrap_err(), ONLY_SELECT);
+        }
+
+        let writer = Connection::open(&db).unwrap();
+        writer
+            .execute_batch("CREATE TABLE more (id); INSERT INTO more VALUES (1); INSERT INTO users VALUES (3, 'z', 0)")
+            .unwrap();
+        assert_eq!(run(&files, "SELECT * FROM users, more").unwrap().len(), 3);
+        // 閉じると切り離され、同じ名前の表が別のファイルにあれば番号が付く
+        assert!(run(&files[..1], "SELECT * FROM users").is_err());
+        state
+            .with_engine(&files[..1], |e| {
+                assert!(e.attached.is_empty());
+                Ok(())
+            })
+            .unwrap();
+        let (dir2, db2) =
+            crate::sqlite_commands::tests::make_db("engine2", "CREATE TABLE users (id)");
+        let both = [file(&db), file(&db2)];
+        assert!(run(&both, "SELECT * FROM users_2").unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir2).unwrap();
     }
 }

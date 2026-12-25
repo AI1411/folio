@@ -219,7 +219,7 @@ fn relative_to(root: &Path, path: &Path) -> String {
 /// 検索の対象になるファイルを集める。上限に達したら false を返す
 fn collect_files(root: &Path, files: &mut Vec<SearchFile>) -> bool {
     walk_files(root, &mut |path, format| {
-        if format == "image" {
+        if format == "image" || format == "sqlite" {
             return true;
         }
         let Ok(meta) = fs::metadata(path) else {

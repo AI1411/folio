@@ -14,25 +14,42 @@ interface SqlSort {
 const NULL_STYLE: React.CSSProperties = { color: "var(--text-secondary)", fontStyle: "italic", opacity: 0.7 };
 const NO_STYLE: React.CSSProperties = {};
 
-/** 問い合わせの結果。見出しのクリックで、表示している行の中だけを並べ替える */
-export function SqlResultTable({ result, rowNumbers, onRowDoubleClick }: {
+/** 行の並べ替えと列幅を、呼び出し元で決めるとき */
+interface ControlledView {
+  sort: SqlSort | null;
+  onSort: (columnIndex: number) => void;
+  columnWidths: Record<number, number>;
+  onColumnWidths: React.Dispatch<React.SetStateAction<Record<number, number>>>;
+}
+
+/**
+ * 問い合わせの結果。見出しのクリックで、表示している行の中だけを並べ替える。
+ * view を渡すと、並べ替えは呼び出し元に任せて、渡された順に出す
+ */
+export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubleClick, view }: {
   result: SqlResult;
+  /** INSERT 文としてコピーするときの表の名前 */
+  name?: string;
   /** result.rows の各行の、元のファイルでの行番号 */
   rowNumbers?: number[];
   /** 並べ替える前の、result.rows での番号を渡す */
   onRowDoubleClick?: (row: number) => void;
+  view?: ControlledView;
 }) {
-  const [sort, setSort] = useState<SqlSort | null>(null);
-  const [columnWidths, setColumnWidths] = useState<Record<number, number>>({});
+  const [ownSort, setSort] = useState<SqlSort | null>(null);
+  const [ownWidths, setOwnWidths] = useState<Record<number, number>>({});
+  const columnWidths = view?.columnWidths ?? ownWidths;
+  const setColumnWidths = view?.onColumnWidths ?? setOwnWidths;
+  const sort = view ? view.sort : ownSort;
   const [selection, setSelection] = useState<{ anchor: SelectedCell; focus: SelectedCell } | null>(null);
 
   /** 表示している順に並べた、result.rows での番号 */
   const order = useMemo(() => {
     const indexes = result.rows.map((_, i) => i);
-    if (!sort) return indexes;
-    const { columnIndex: c, direction } = sort;
+    if (!ownSort) return indexes;
+    const { columnIndex: c, direction } = ownSort;
     return indexes.sort((a, b) => compareForSort(result.rows[a][c] ?? "", result.rows[b][c] ?? "", direction));
-  }, [result.rows, sort]);
+  }, [result.rows, ownSort]);
   const rows = useMemo(() => order.map((i) => result.rows[i]), [order, result.rows]);
   const shownNumbers = useMemo(() => rowNumbers && order.map((i) => rowNumbers[i]), [order, rowNumbers]);
 
@@ -44,7 +61,8 @@ export function SqlResultTable({ result, rowNumbers, onRowDoubleClick }: {
 
   const handleSort = (columnIndex: number) => {
     setSelection(null);
-    if (sort?.columnIndex !== columnIndex) setSort({ columnIndex, direction: "asc" });
+    if (view) view.onSort(columnIndex);
+    else if (sort?.columnIndex !== columnIndex) setSort({ columnIndex, direction: "asc" });
     else setSort(sort.direction === "asc" ? { columnIndex, direction: "desc" } : null);
   };
 
@@ -62,7 +80,7 @@ export function SqlResultTable({ result, rowNumbers, onRowDoubleClick }: {
       csvCopyTable(
         result.columns,
         rows.slice(first, last + 1).map((r) => r.map((cell) => cell ?? "")),
-        "result"
+        name
       ),
   });
 

@@ -4,6 +4,9 @@ import type { FileInfo } from "../types";
 import { IMAGE_EXTENSIONS } from "./imageCommands";
 import { TEXT_EXTENSIONS } from "./textFormats";
 
+/** Rust の sqlite_commands.rs の SQLITE_EXTENSIONS と合わせる */
+export const SQLITE_EXTENSIONS = ["db", "db3", "sqlite", "sqlite3"];
+
 /** Rust の open_file コマンドを呼び出してファイル情報を返す */
 export async function openFile(path: string): Promise<FileInfo> {
   return invoke<FileInfo>("open_file", { path });
@@ -19,7 +22,7 @@ export async function showOpenDialog(): Promise<string | null> {
     filters: [
       {
         name: "Supported Files",
-        extensions: ["csv", "tsv", "pdf", "md", "markdown", "xlsx", ...IMAGE_EXTENSIONS, ...TEXT_EXTENSIONS],
+        extensions: ["csv", "tsv", "pdf", "md", "markdown", "xlsx", ...SQLITE_EXTENSIONS, ...IMAGE_EXTENSIONS, ...TEXT_EXTENSIONS],
       },
     ],
   });

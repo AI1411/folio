@@ -9,6 +9,7 @@ import {
   type SqlFile,
 } from "../lib/sqlCommands";
 import { csvDelimiter } from "../lib/csvDelimiter";
+import { useSqliteStore } from "./sqliteStore";
 import { useTabStore, type Tab } from "./tabStore";
 import { useXlsxStore } from "./xlsxStore";
 
@@ -45,7 +46,7 @@ interface SqlState {
 }
 
 export function isTableTab(tab: Tab): boolean {
-  return tab.format === "csv" || tab.format === "tsv" || tab.format === "xlsx";
+  return tab.format !== undefined && ["csv", "tsv", "xlsx", "sqlite"].includes(tab.format);
 }
 
 /** 開いているタブのうち、SQL の表にできるもの */
@@ -107,12 +108,14 @@ export const useSqlStore = create<SqlState>((set, get) => {
         set({ tables, fileErrors: errors, details: {} });
         const { tabs, activeTabId } = useTabStore.getState();
         const activePath = tabs.find((t) => t.id === activeTabId)?.filePath;
-        const activeSheet = useXlsxStore.getState().tabs[activeTabId ?? ""]?.activeSheetName;
+        const activeSheet =
+          useXlsxStore.getState().tabs[activeTabId ?? ""]?.activeSheetName ??
+          useSqliteStore.getState().tables[activeTabId ?? ""];
         const active = tables.filter((t) => t.path === activePath);
         const first = active.find((t) => t.sheet === activeSheet) ?? active[0] ?? tables[0];
         // 初めて開いたときは、表示中の表をすぐに実行できる形で入れておく
         if (first && get().query.trim() === "") {
-          set({ query: `SELECT *\nFROM ${first.name}\nLIMIT 100` });
+          set({ query: `SELECT *\nFROM ${first.sql}\nLIMIT 100` });
         }
         const toLoad = opened.length > 0 ? opened : first ? [first.name] : [];
         await Promise.all(toLoad.map(loadDetail));

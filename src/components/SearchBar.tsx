@@ -1,6 +1,7 @@
 import { useRef, useEffect } from "react";
 import { isImeKey } from "../lib/keyboard";
 import { useSearchStore } from "../stores/searchStore";
+import { useTabStore } from "../stores/tabStore";
 
 export function SearchBar() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -10,6 +11,9 @@ export function SearchBar() {
   const matchCount = useSearchStore((s) => s.matchCount);
   const currentMatchIndex = useSearchStore((s) => s.currentMatchIndex);
   const focusSeq = useSearchStore((s) => s.focusSeq);
+
+  // SQLite の表では、一致へ移動する代わりに、文字を含む行だけに絞り込む
+  const filtersRows = useTabStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.format === "sqlite");
 
   useEffect(() => {
     // フォルダ内検索の結果から開いたときは、結果の一覧で続けて選べるようフォーカスを移さない
@@ -27,8 +31,9 @@ export function SearchBar() {
   const { setQuery, setOptions, nextMatch, prevMatch, close } =
     useSearchStore.getState();
 
-  const countLabel =
-    matchCount > 0
+  const countLabel = filtersRows
+    ? ""
+    : matchCount > 0
       ? `${currentMatchIndex + 1} / ${matchCount}`
       : query
       ? "0 件"
@@ -52,7 +57,7 @@ export function SearchBar() {
           }
           if (e.key === "Escape") close();
         }}
-        placeholder="検索..."
+        placeholder={filtersRows ? "行を絞り込む..." : "検索..."}
         className="text-xs px-2 py-1 rounded border outline-none"
         style={{
           backgroundColor: "var(--viewer-bg)",

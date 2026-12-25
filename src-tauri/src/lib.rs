@@ -15,6 +15,7 @@ pub mod persistence_commands;
 pub mod read_marks_commands;
 pub mod search_commands;
 pub mod sql_commands;
+pub mod sqlite_commands;
 pub mod text_commands;
 pub mod trace_commands;
 pub mod utils;
@@ -96,6 +97,10 @@ fn detect_format(path: &Path, bytes: &[u8]) -> Result<String, String> {
     if bytes.starts_with(b"%PDF") {
         return Ok("pdf".to_string());
     }
+    // 呼び出し側が渡すのは先頭の 8 バイトだけ
+    if bytes.len() >= 8 && sqlite_commands::SQLITE_MAGIC.starts_with(&bytes[..8]) {
+        return Ok("sqlite".to_string());
+    }
     // XLSX / ZIP (PK header)
     if bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]) {
         return match path.extension().and_then(|e| e.to_str()) {
@@ -115,6 +120,14 @@ fn detect_format(path: &Path, bytes: &[u8]) -> Result<String, String> {
         Some("md") | Some("markdown") => Ok("markdown".to_string()),
         Some("pdf") => Ok("pdf".to_string()),
         Some("xlsx") => Ok("xlsx".to_string()),
+        // Thumbs.db のように、SQLite ではない .db もある
+        Some(ext) if sqlite_commands::SQLITE_EXTENSIONS.contains(&ext) => {
+            if bytes.is_empty() {
+                Ok("sqlite".to_string())
+            } else {
+                Err("SQLite のデータベースではないか、暗号化されています".to_string())
+            }
+        }
         Some(ext) if IMAGE_EXTENSIONS.contains(&ext) => Ok("image".to_string()),
         Some(ext) if text_commands::TEXT_EXTENSIONS.contains(&ext) => Ok("text".to_string()),
         Some(ext) => Err(format!("Unsupported format: {ext}")),
@@ -217,6 +230,7 @@ pub fn run() {
         )))
         .manage(csv_commands::CsvCache::default())
         .manage(sql_commands::SqlState::default())
+        .manage(sqlite_commands::SqliteState::default())
         .manage(read_marks_commands::ReadMarksState::default())
         .manage(Mutex::new(PendingOpenPaths {
             ready: false,
@@ -256,6 +270,9 @@ pub fn run() {
             sql_commands::run_sql,
             sql_commands::export_sql,
             sql_commands::cancel_sql,
+            sqlite_commands::sqlite_tables,
+            sqlite_commands::read_sqlite_rows,
+            sqlite_commands::count_sqlite_rows,
             trace_commands::trace_number,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,
