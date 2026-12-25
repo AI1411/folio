@@ -103,6 +103,17 @@
         "role": "Viewer"
       },
       {
+        "name": "SQLite",
+        "ext": [
+          "db",
+          "db3",
+          "sqlite",
+          "sqlite3"
+        ],
+        "mimeType": "application/vnd.sqlite3",
+        "role": "Viewer"
+      },
+      {
         "name": "Image",
         "ext": [
           "jpg",

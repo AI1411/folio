@@ -28,7 +28,7 @@ const mockInvoke = vi.mocked(invoke);
 beforeEach(() => {
   mockInvoke.mockReset();
   mockInvoke.mockImplementation(async (command) => {
-    if (command === "sql_tables") return { tables: [{ name: "売上", path: "/売上.csv", sheet: null }], errors: [] };
+    if (command === "sql_tables") return { tables: [{ name: "売上", sql: "売上", path: "/売上.csv", sheet: null }], errors: [] };
     if (command === "sql_columns") {
       return { columns: [{ name: "単価 (円)", sql: '"単価 (円)"', kind: "integer" }], rows: 3 };
     }

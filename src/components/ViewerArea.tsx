@@ -4,6 +4,7 @@ import { CsvViewer } from "./csv/CsvViewer";
 import { PdfViewer } from "./pdf/PdfViewer";
 import { MarkdownViewer } from "./markdown/MarkdownViewer";
 import { XlsxViewer } from "./xlsx/XlsxViewer";
+import { SqliteViewer } from "./sqlite/SqliteViewer";
 import { ImageViewer } from "./image/ImageViewer";
 import { TextViewer } from "./text/TextViewer";
 import { SearchBar } from "./SearchBar";
@@ -21,7 +22,7 @@ function renderViewer(tab: Tab, isActive: boolean) {
     filePath: tab.filePath,
     isActive,
   };
-  // 追記され続けるファイルでも読んでいる場所や選択を保てるよう、CSV・Markdown・テキストは
+  // 追記され続けるファイルでも読んでいる場所や選択を保てるよう、CSV・SQLite・Markdown・テキストは
   // 作り直さずに中身だけを読み直す。ほかの形式は、再読み込みのたびに作り直す
 
   if (tab.format === "csv" || tab.format === "tsv") {
@@ -35,6 +36,9 @@ function renderViewer(tab: Tab, isActive: boolean) {
   }
   if (tab.format === "xlsx") {
     return <XlsxViewer key={`${tab.id}-${tab.reloadCount}`} {...common} />;
+  }
+  if (tab.format === "sqlite") {
+    return <SqliteViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   if (tab.format === "image") {
     return <ImageViewer key={`${tab.id}-${tab.reloadCount}`} tabId={tab.id} filePath={tab.filePath} />;

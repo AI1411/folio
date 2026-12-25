@@ -297,6 +297,7 @@ fn guess_extension(path: &Path, size: u64) -> io::Result<&'static str> {
     const MAGIC: &[(&[u8], &str)] = &[
         (b"%PDF", "pdf"),
         (b"PK\x03\x04", "xlsx"),
+        (crate::sqlite_commands::SQLITE_MAGIC, "sqlite"),
         (b"\x89PNG\r\n\x1a\n", "png"),
         (b"\xff\xd8\xff", "jpg"),
         (b"GIF8", "gif"),

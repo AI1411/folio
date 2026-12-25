@@ -1,3 +1,4 @@
+import { SQLITE_EXTENSIONS } from "../lib/fileCommands";
 import { TEXT_EXTENSIONS } from "../lib/textFormats";
 
 interface FileType {
@@ -16,6 +17,7 @@ export function getFileType(filePath: string): FileType {
   if (ext === "pdf") return { label: "PDF", color: "#f87171" };
   if (ext === "md" || ext === "markdown") return { label: "MD", color: "#60a5fa" };
   if (ext === "xlsx" || ext === "xls") return { label: "XLS", color: "#2dd4bf" };
+  if (SQLITE_EXTENSIONS.includes(ext)) return { label: "DB", color: "#fb923c" };
   if (IMAGE_EXTS.includes(ext)) return { label: "IMG", color: "#c084fc" };
   if (TEXT_EXTENSIONS.some((e) => e === ext)) {
     return { label: ext === "json" ? "JSON" : ext === "log" ? "LOG" : "TXT", color: "#fbbf24" };

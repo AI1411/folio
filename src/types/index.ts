@@ -1,4 +1,4 @@
-export type FileFormat = "csv" | "tsv" | "pdf" | "markdown" | "xlsx" | "image" | "text";
+export type FileFormat = "csv" | "tsv" | "pdf" | "markdown" | "xlsx" | "sqlite" | "image" | "text";
 
 export interface FileInfo {
   path: string;
@@ -326,8 +326,10 @@ export interface FileHits {
 
 export interface SqlTable {
   name: string;
+  /** SQL にそのまま書ける形 (必要なら "" で囲んである) */
+  sql: string;
   path: string;
-  /** Excel のときだけ入る */
+  /** Excel のシート名か、SQLite の表の名前 */
   sheet: string | null;
 }
 
@@ -356,6 +358,32 @@ export interface SqlResult {
   /** 上限を超えたので、先頭だけが入っている */
   truncated: boolean;
   elapsed_ms: number;
+}
+
+// ─── SQLite (Rust の sqlite_commands.rs に対応) ──────────────────────────────
+
+export interface SqliteTable {
+  name: string;
+  kind: "table" | "view";
+  /** CREATE 文 */
+  definition: string | null;
+}
+
+export interface SqliteSort {
+  column: string;
+  descending: boolean;
+}
+
+export interface SqliteFilter {
+  query: string;
+  useRegex: boolean;
+  caseSensitive: boolean;
+}
+
+export interface SqliteRows {
+  columns: string[];
+  /** NULL は null */
+  rows: (string | null)[][];
 }
 
 // ─── 数字の逆引き (Rust の trace_commands.rs に対応) ──────────────────────────

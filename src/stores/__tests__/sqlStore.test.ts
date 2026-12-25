@@ -11,8 +11,8 @@ const tab = (path: string, format: Tab["format"]): Tab => ({
 });
 const info = { columns: [{ name: "x", sql: "x", kind: "integer" }], rows: 1 };
 const tables = [
-  { name: "a", path: "/a.csv", sheet: null },
-  { name: "b_S1", path: "/b.xlsx", sheet: "S1" },
+  { name: "a", sql: "a", path: "/a.csv", sheet: null },
+  { name: "b_S1", sql: "b_S1", path: "/b.xlsx", sheet: "S1" },
 ];
 
 beforeEach(() => {

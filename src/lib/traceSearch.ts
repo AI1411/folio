@@ -71,7 +71,8 @@ async function findInTab(tab: Tab, value: string, signal: AbortSignal) {
   return { places: hits.map((h) => h.place), truncated };
 }
 
-export const isTraceable = (tab: Tab): boolean => tab.format !== undefined && tab.format !== "image";
+export const isTraceable = (tab: Tab): boolean =>
+  tab.format !== undefined && tab.format !== "image" && tab.format !== "sqlite";
 
 /** 閉じたタブの文字を捨てる */
 export function forgetClosedPdfs(openTabIds: string[]): void {
