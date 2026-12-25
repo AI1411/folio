@@ -721,13 +721,16 @@ mod tests {
             find_mentioned_file(text.into(), Some(root), log.clone()).unwrap()
         };
         // 書かれたとおりの場所
-        assert_eq!(find("app/src/main.rs"), [main.clone()]);
-        assert_eq!(find("./lib/../app/src/main.rs"), [main.clone()]);
-        assert_eq!(find(&main), [main.clone()]);
-        assert_eq!(find("b/lib/src/main.rs"), [other.clone()]);
-        assert_eq!(find("near.txt"), [near.clone()]);
+        assert_eq!(find("app/src/main.rs"), std::slice::from_ref(&main));
+        assert_eq!(
+            find("./lib/../app/src/main.rs"),
+            std::slice::from_ref(&main)
+        );
+        assert_eq!(find(&main), std::slice::from_ref(&main));
+        assert_eq!(find("b/lib/src/main.rs"), std::slice::from_ref(&other));
+        assert_eq!(find("near.txt"), std::slice::from_ref(&near));
         // コンテナの中などの別の場所は、末尾で探す
-        assert_eq!(find("/work/app/src/main.rs"), [main.clone()]);
+        assert_eq!(find("/work/app/src/main.rs"), std::slice::from_ref(&main));
         assert_eq!(find("src/main.rs"), [main, other]);
         assert!(find("/work/none.rs").is_empty());
         // フォルダを開いていなければ、書いてあるファイルの近くだけを探す
