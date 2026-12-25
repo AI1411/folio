@@ -377,6 +377,13 @@ mark[data-current] { background-color: #f59e0b; }
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .text-viewer mark { scroll-margin-inline: 4em; }
+/* 左右に並べた差分 */
+.diff-lines {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.893rem;
+  line-height: 1.6;
+}
+
 /* 絞り込みで隠した行。行の番号と選択範囲が元のファイルとずれないよう、改行だけを残す */
 .text-viewer .line[data-filtered] { display: none; }
 .text-viewer .line[data-number]::before { content: attr(data-number); }

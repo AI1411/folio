@@ -10,6 +10,8 @@ interface Props {
   onSettingsClick?: () => void;
   onRecentClick?: () => void;
   onSqlClick?: () => void;
+  /** 渡すと「差分」ボタンを出す。引数はメニューを出す位置 */
+  onDiffClick?: (x: number, y: number) => void;
   /** 渡すと「コメント」ボタンを出す */
   onCommentsClick?: () => void;
   commentCount?: number;
@@ -30,7 +32,7 @@ const iconProps = {
 const iconButton =
   "h-7 w-7 flex items-center justify-center rounded-lg cursor-pointer shrink-0 transition-colors hover:bg-[var(--bg-hover)]";
 
-export function TitleBar({ onSidebarClick, sidebarOpen, onSettingsClick, onRecentClick, onSqlClick, onCommentsClick, commentCount = 0, children }: Props) {
+export function TitleBar({ onSidebarClick, sidebarOpen, onSettingsClick, onRecentClick, onSqlClick, onDiffClick, onCommentsClick, commentCount = 0, children }: Props) {
   const appWindow = getCurrentWindow();
   const allowCloseRef = useRef(false);
 
@@ -114,6 +116,19 @@ export function TitleBar({ onSidebarClick, sidebarOpen, onSettingsClick, onRecen
           style={{ color: "var(--text-secondary)" }}
         >
           SQL
+        </button>
+      )}
+      {onDiffClick && (
+        <button
+          title="前回のコミットやほかのファイルと比べる (⇧⌘D)"
+          onClick={(e) => {
+            const { left, bottom } = e.currentTarget.getBoundingClientRect();
+            onDiffClick(left, bottom + 4);
+          }}
+          className="h-7 px-2.5 text-xs rounded-lg cursor-pointer shrink-0 transition-colors hover:bg-[var(--bg-hover)]"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          差分
         </button>
       )}
       {onCommentsClick && (

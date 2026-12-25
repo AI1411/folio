@@ -26,7 +26,7 @@ interface ControlledView {
  * 問い合わせの結果。見出しのクリックで、表示している行の中だけを並べ替える。
  * view を渡すと、並べ替えは呼び出し元に任せて、渡された順に出す
  */
-export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubleClick, view }: {
+export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubleClick, view, styleOf }: {
   result: SqlResult;
   /** INSERT 文としてコピーするときの表の名前 */
   name?: string;
@@ -35,6 +35,8 @@ export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubl
   /** 並べ替える前の、result.rows での番号を渡す */
   onRowDoubleClick?: (row: number) => void;
   view?: ControlledView;
+  /** セルの色など。row は並べ替える前の、result.rows での番号 */
+  styleOf?: (row: number, col: number) => React.CSSProperties;
 }) {
   const [ownSort, setSort] = useState<SqlSort | null>(null);
   const [ownWidths, setOwnWidths] = useState<Record<number, number>>({});
@@ -67,8 +69,11 @@ export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubl
   };
 
   const getCellStyle = useCallback(
-    (row: number, col: number) => (rows[row]?.[col] === null ? NULL_STYLE : NO_STYLE),
-    [rows]
+    (row: number, col: number) => {
+      if (rows[row]?.[col] === null) return NULL_STYLE;
+      return styleOf?.(order[row], col) ?? NO_STYLE;
+    },
+    [rows, order, styleOf]
   );
 
   const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({

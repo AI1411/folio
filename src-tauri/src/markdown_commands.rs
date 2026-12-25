@@ -6,7 +6,7 @@ use std::fs;
 use crate::utils::{assert_regular_file, catch_panic, decode_file, require_extension};
 
 const MAX_MARKDOWN_SIZE: u64 = 512 * 1024 * 1024; // 512 MB
-const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown"];
+pub(crate) const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown"];
 
 #[derive(Debug, Serialize)]
 pub struct TocItem {
