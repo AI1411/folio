@@ -1,0 +1,131 @@
+import { invoke } from "@tauri-apps/api/core";
+import { create } from "zustand";
+import { anchorOf, formatPrompt, parseComments, relocate, type Comment } from "../lib/comments";
+import { copyText } from "../lib/clipboard";
+import { readMarkdown } from "../lib/markdownCommands";
+import type { Passage } from "../lib/passage";
+import { supportsLine } from "../lib/quickOpen";
+import { readText } from "../lib/textCommands";
+import { useFolderStore } from "./folderStore";
+import { showError, showInfo } from "./toastStore";
+
+const STORAGE_KEY = "comments";
+
+interface CommentState {
+  comments: Comment[];
+  isOpen: boolean;
+  /** これからコメントを書く箇所 */
+  draft: Passage | null;
+  draftBody: string;
+  setOpen: (isOpen: boolean) => void;
+  startDraft: (passage: Passage) => void;
+  setDraftBody: (body: string) => void;
+  cancelDraft: () => void;
+  addDraft: () => Promise<void>;
+  edit: (id: string, body: string) => void;
+  remove: (id: string) => void;
+  clear: () => void;
+  /** ファイルが書き換わっていたら、コメントの行を今の内容に合わせ直す */
+  refresh: () => Promise<void>;
+  copyAll: () => Promise<void>;
+  loadFromDisk: () => Promise<void>;
+}
+
+/** 行で場所を指す形式の、今の内容。読めなければ null */
+async function readSource(path: string): Promise<string | null> {
+  if (!supportsLine(path)) return null;
+  try {
+    return /\.(md|markdown)$/i.test(path) ? (await readMarkdown(path)).raw : (await readText(path)).text;
+  } catch {
+    return null;
+  }
+}
+
+export const useCommentStore = create<CommentState>((set, get) => {
+  const save = (comments: Comment[]) => {
+    set({ comments });
+    invoke("save_app_data", { key: STORAGE_KEY, value: JSON.stringify(comments) }).catch((e) =>
+      showError(`コメントを保存できませんでした: ${String(e)}`)
+    );
+  };
+
+  return {
+    comments: [],
+    isOpen: false,
+    draft: null,
+    draftBody: "",
+
+    setOpen: (isOpen) => set({ isOpen }),
+    // 書きかけの文は、箇所を選び直しても残す
+    startDraft: (draft) => set({ draft, isOpen: true }),
+    setDraftBody: (draftBody) => set({ draftBody }),
+    cancelDraft: () => set({ draft: null, draftBody: "" }),
+
+    addDraft: async () => {
+      const { draft, draftBody } = get();
+      if (!draft || !draftBody.trim()) return;
+      set({ draft: null, draftBody: "" });
+      const { filePath, place, quote } = draft;
+      const source = place.kind === "lines" ? (draft.source ?? (await readSource(filePath))) : null;
+      const comment: Comment = {
+        id: crypto.randomUUID(),
+        filePath,
+        place,
+        quote,
+        body: draftBody.trim(),
+        anchor: source === null ? null : anchorOf(source, place),
+        stale: false,
+      };
+      save([...get().comments, comment]);
+    },
+
+    edit: (id, body) => save(get().comments.map((c) => (c.id === id ? { ...c, body } : c))),
+    remove: (id) => save(get().comments.filter((c) => c.id !== id)),
+    clear: () => {
+      const removed = get().comments;
+      save([]);
+      showInfo(`${removed.length} 件のコメントを消しました`, {
+        action: { label: "元に戻す", onClick: () => save([...removed, ...get().comments]) },
+      });
+    },
+
+    refresh: async () => {
+      const paths = [...new Set(get().comments.filter((c) => c.anchor !== null).map((c) => c.filePath))];
+      const sources = new Map(await Promise.all(paths.map(async (p) => [p, await readSource(p)] as const)));
+      let changed = false;
+      const next = get().comments.map((c) => {
+        const source = sources.get(c.filePath);
+        if (typeof source !== "string") return c;
+        const now = relocate(c, source);
+        if (now.stale === c.stale && now.place === c.place) return c;
+        changed = true;
+        return { ...c, ...now };
+      });
+      if (changed) save(next);
+    },
+
+    copyAll: async () => {
+      await get().refresh();
+      const { comments, clear } = get();
+      try {
+        await copyText(formatPrompt(comments, useFolderStore.getState().root));
+        showInfo(`${comments.length} 件のコメントをコピーしました。AI エージェントに貼り付けて使えます`, {
+          action: { label: "コメントを消す", onClick: clear },
+        });
+      } catch (e) {
+        showError(`コピーできませんでした: ${String(e)}`);
+      }
+    },
+
+    loadFromDisk: async () => {
+      try {
+        const raw = await invoke<string | null>("load_app_data", { key: STORAGE_KEY });
+        const saved = raw ? parseComments(JSON.parse(raw)) : [];
+        // 読み込む間に付けたコメントを消さない
+        if (saved.length > 0) set((s) => ({ comments: [...saved, ...s.comments] }));
+      } catch (e) {
+        console.warn("Failed to load comments:", e);
+      }
+    },
+  };
+});

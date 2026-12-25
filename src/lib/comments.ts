@@ -1,0 +1,115 @@
+import type { PassagePlace } from "./passage";
+
+export interface Comment {
+  id: string;
+  filePath: string;
+  place: PassagePlace;
+  quote: string;
+  body: string;
+  /** 付けたときの元の行。ファイルが書き換わった後に、同じ行を探し直すのに使う。行が無い場所なら null */
+  anchor: string | null;
+  /** 付けた行がファイルから無くなり、今の場所が分からない */
+  stale: boolean;
+}
+
+const ANCHOR_LINES = 50;
+const QUOTE_LINES = 12;
+
+const splitLines = (text: string) => text.split(/\r?\n/);
+
+/** 場所の目印として残す行 */
+export function anchorOf(source: string, place: PassagePlace): string | null {
+  if (place.kind !== "lines") return null;
+  const to = Math.min(place.to, place.from - 1 + ANCHOR_LINES);
+  return splitLines(source).slice(place.from - 1, to).join("\n");
+}
+
+/** 今のファイルの中で、コメントを付けた行を探す。同じ行が複数あれば、元の場所に一番近いものにする */
+export function relocate(comment: Comment, source: string): Pick<Comment, "place" | "stale"> {
+  const { place, anchor } = comment;
+  if (place.kind !== "lines" || anchor === null) return { place, stale: false };
+  const lines = splitLines(source);
+  const wanted = anchor.split("\n");
+  let found = -1;
+  for (let i = 0; i + wanted.length <= lines.length; i++) {
+    if (found >= 0 && Math.abs(i + 1 - place.from) >= Math.abs(found + 1 - place.from)) continue;
+    if (wanted.every((line, k) => lines[i + k] === line)) found = i;
+  }
+  if (found < 0) return { place, stale: true };
+  const moved = found + 1 - place.from;
+  return { place: moved === 0 ? place : { ...place, from: found + 1, to: place.to + moved }, stale: false };
+}
+
+export function placeLabel(place: PassagePlace): string {
+  if (place.kind === "page") return `${place.page} ページ`;
+  if (place.kind === "none") return "";
+  return place.from === place.to ? `${place.from} 行目` : `${place.from}〜${place.to} 行目`;
+}
+
+const position = ({ place }: Comment) =>
+  place.kind === "lines" ? place.from : place.kind === "page" ? place.page : Infinity;
+
+/** ファイルごとに、付けた順ではなく上から並べる */
+export function groupByFile(comments: Comment[]): [string, Comment[]][] {
+  const groups = new Map<string, Comment[]>();
+  for (const c of comments) groups.set(c.filePath, [...(groups.get(c.filePath) ?? []), c]);
+  return [...groups].map(([path, list]) => [path, list.sort((a, b) => position(a) - position(b))]);
+}
+
+/** 開いているフォルダの中なら、そこからの相対パス */
+export function shortPath(path: string, root: string | null): string {
+  return root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+}
+
+function reference({ place, stale }: Comment, path: string): string {
+  if (place.kind === "page") return `${path} の ${place.page} ページ`;
+  if (place.kind === "none") return path;
+  const lines = place.from === place.to ? `${place.from}` : `${place.from}-${place.to}`;
+  return `${path}:${lines}${stale ? "（その後に書き換わったため、行番号はずれている可能性があります）" : ""}`;
+}
+
+/** コメントをまとめて、AI エージェントに貼り付ける指示にする */
+export function formatPrompt(comments: Comment[], root: string | null): string {
+  const all = groupByFile(comments).flatMap(([, list]) => list);
+  const relative = root !== null && all.some((c) => shortPath(c.filePath, root) !== c.filePath);
+  const intro = `以下の ${all.length} 件のコメントに対応してください。「>」の行は、コメントを付けた箇所の引用です。`;
+  const parts = all.map((c, i) => {
+    const quote = splitLines(c.quote);
+    const shown = quote.slice(0, QUOTE_LINES).map((line) => `> ${line}`.trimEnd());
+    if (quote.length > QUOTE_LINES) shown.push(`> …（全 ${quote.length} 行）`);
+    return `## ${i + 1}. ${reference(c, shortPath(c.filePath, root))}\n\n${shown.join("\n")}\n\n${c.body.trim()}`;
+  });
+  return [relative ? `${intro}\nパスは ${root} からの相対パスです。` : intro, ...parts].join("\n\n") + "\n";
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
+
+function parsePlace(v: unknown): PassagePlace {
+  if (isObject(v) && v.kind === "lines" && isCount(v.from) && isCount(v.to) && v.to >= v.from) {
+    return { kind: "lines", from: v.from, to: v.to };
+  }
+  if (isObject(v) && v.kind === "page" && isCount(v.page)) return { kind: "page", page: v.page };
+  return { kind: "none" };
+}
+
+/** 保存しておいたコメントを検査し、不正なものは捨てる */
+export function parseComments(value: unknown): Comment[] {
+  return (Array.isArray(value) ? value : []).flatMap((v: unknown): Comment[] => {
+    if (!isObject(v)) return [];
+    const { id, filePath, quote, body, anchor } = v;
+    if (typeof id !== "string" || typeof filePath !== "string") return [];
+    if (typeof quote !== "string" || typeof body !== "string") return [];
+    return [
+      {
+        id,
+        filePath,
+        quote,
+        body,
+        place: parsePlace(v.place),
+        anchor: typeof anchor === "string" ? anchor : null,
+        stale: v.stale === true,
+      },
+    ];
+  });
+}

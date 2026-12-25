@@ -104,6 +104,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &shortcut(app, "前の一致", "cmd+shift+g", "CmdOrCtrl+Shift+G")?,
             &separator()?,
             &shortcut(app, "フォルダ内を検索…", "cmd+shift+f", "CmdOrCtrl+Shift+F")?,
+            &separator()?,
+            &shortcut(app, "コメントを付ける", "cmd+shift+m", "CmdOrCtrl+Shift+M")?,
         ],
     )?;
 

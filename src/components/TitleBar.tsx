@@ -10,6 +10,9 @@ interface Props {
   onSettingsClick?: () => void;
   onRecentClick?: () => void;
   onSqlClick?: () => void;
+  /** 渡すと「コメント」ボタンを出す */
+  onCommentsClick?: () => void;
+  commentCount?: number;
   children?: React.ReactNode;
 }
 
@@ -27,7 +30,7 @@ const iconProps = {
 const iconButton =
   "h-7 w-7 flex items-center justify-center rounded-lg cursor-pointer shrink-0 transition-colors hover:bg-[var(--bg-hover)]";
 
-export function TitleBar({ onSidebarClick, sidebarOpen, onSettingsClick, onRecentClick, onSqlClick, children }: Props) {
+export function TitleBar({ onSidebarClick, sidebarOpen, onSettingsClick, onRecentClick, onSqlClick, onCommentsClick, commentCount = 0, children }: Props) {
   const appWindow = getCurrentWindow();
   const allowCloseRef = useRef(false);
 
@@ -111,6 +114,16 @@ export function TitleBar({ onSidebarClick, sidebarOpen, onSettingsClick, onRecen
           style={{ color: "var(--text-secondary)" }}
         >
           SQL
+        </button>
+      )}
+      {onCommentsClick && (
+        <button
+          title="コメントの一覧 (⇧⌘M)"
+          onClick={onCommentsClick}
+          className="h-7 px-2.5 text-xs rounded-lg cursor-pointer shrink-0 transition-colors hover:bg-[var(--bg-hover)]"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          コメント{commentCount > 0 && ` ${commentCount}`}
         </button>
       )}
       {onSettingsClick && (

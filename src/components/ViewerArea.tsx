@@ -10,6 +10,7 @@ import { SearchBar } from "./SearchBar";
 import { useNumberMenu } from "./trace/NumberMenu";
 import { UnreadBar } from "./UnreadBar";
 import { TraceBar } from "./TraceBar";
+import { useCommentMarks } from "../hooks/useCommentMarks";
 import { useTraceView } from "../hooks/useTraceView";
 import type { Tab } from "../stores/tabStore";
 
@@ -63,6 +64,7 @@ export function ViewerArea() {
   const { onContextMenu, numberMenu } = useNumberMenu();
   const areaRef = useRef<HTMLDivElement>(null);
   const traceClickedValue = useTraceView(areaRef);
+  useCommentMarks(areaRef);
 
   if (tabs.length === 0) return null;
 

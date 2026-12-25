@@ -43,8 +43,12 @@ import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
 import { SqlPanel } from "./components/sql/SqlPanel";
 import { TracePanel } from "./components/trace/TracePanel";
+import { CommentPanel, commentOnSelection } from "./components/comments/CommentPanel";
 import { traceFrom } from "./components/trace/NumberMenu";
 import { pickSelectedNumber } from "./lib/pickNumber";
+import type { PassagePlace } from "./lib/passage";
+import { useCommentStore } from "./stores/commentStore";
+import { usePdfStore } from "./stores/pdfStore";
 import { useNumberTraceStore } from "./stores/numberTraceStore";
 import { isTableTab, useSqlStore } from "./stores/sqlStore";
 import { useTraceStore } from "./stores/traceStore";
@@ -127,6 +131,16 @@ async function openAtLine(path: string, line: number | null): Promise<void> {
   if ((await openAndShow(path)) && line !== null) useSearchStore.getState().goToLine(path, line);
 }
 
+/** コメントを付けたファイルを開き、その箇所へ移動する */
+async function openPlace(path: string, place: PassagePlace): Promise<void> {
+  if (place.kind !== "page") return openAtLine(path, place.kind === "lines" ? place.from - 1 : null);
+  if (!(await openAndShow(path))) return;
+  const tabId = useTabStore.getState().activeTabId!;
+  const pdf = usePdfStore.getState();
+  if (!pdf.tabs[tabId]) pdf.initTab(tabId);
+  pdf.setCurrentPage(tabId, place.page);
+}
+
 /** フォルダ内検索の結果を開き、その箇所へ移動する */
 const openSearchHit: OpenHit = async (path, hit, query, options) => {
   if (!(await openAndShow(path))) return;
@@ -167,6 +181,8 @@ function App() {
   const activeTabId = useTabStore((state) => state.activeTabId);
   const sqlOpen = useSqlStore((state) => state.isOpen);
   const tracing = useNumberTraceStore((state) => state.picked !== null);
+  const commentsOpen = useCommentStore((state) => state.isOpen);
+  const commentCount = useCommentStore((state) => state.comments.length);
   const hasTable = useTabStore((state) => state.tabs.some(isTableTab));
   const batchOpen = useImageStore((state) => state.batchPaths !== null);
   const openTabIds = useTabStore((state) => state.tabs.map((t) => t.id).join("\n"));
@@ -201,6 +217,7 @@ function App() {
   const startupRef = useRef<Promise<void> | null>(null);
   useEffect(() => {
     void useRecentFilesStore.getState().loadFromDisk();
+    void useCommentStore.getState().loadFromDisk();
     startupRef.current ??= useSettingsStore.getState().loadFromDisk().then(restoreSession);
     let stop: (() => void) | undefined;
     let cancelled = false;
@@ -365,6 +382,7 @@ function App() {
       setSearchFocusSeq((n) => n + 1);
     },
     "cmd+shift+e": toggleSqlPanel,
+    "cmd+shift+m": commentOnSelection,
     "cmd+shift+l": () => traceFrom(pickSelectedNumber()),
     "cmd+g": () => {
       const { isOpen, nextMatch } = useSearchStore.getState();
@@ -464,6 +482,10 @@ function App() {
         onSettingsClick={() => setSettingsOpen(true)}
         onRecentClick={() => setRecentMenuOpen((prev) => !prev)}
         onSqlClick={hasTable || sqlOpen ? toggleSqlPanel : undefined}
+        onCommentsClick={
+          commentCount > 0 || commentsOpen ? () => useCommentStore.getState().setOpen(!commentsOpen) : undefined
+        }
+        commentCount={commentCount}
       >
         <TabBar onNewTab={() => { void openFileWithDialog(); }} />
       </TitleBar>
@@ -498,6 +520,7 @@ function App() {
           {sqlOpen && <SqlPanel />}
           {tracing && <TracePanel />}
         </main>
+        {commentsOpen && <CommentPanel onJump={(path, place) => { void openPlace(path, place); }} />}
       </div>
       {pendingReload && (
         <FileChangedDialog
