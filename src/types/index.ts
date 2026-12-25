@@ -420,3 +420,38 @@ export interface TraceResult {
   /** 調べられなかったファイルや表 */
   errors: { path: string; message: string }[];
 }
+
+// ─── 差分 (Rust の diff_commands.rs に対応) ──────────────────────────────────
+
+/** 比べる相手 (変わる前) */
+export type DiffBase = { kind: "commit" } | { kind: "file"; path: string };
+
+/** 左右に並べる 1 行。行番号は 1 始まり */
+export interface DiffLine {
+  left: number | null;
+  right: number | null;
+  /** 変わっていない行と、増えた行には無い */
+  before?: string;
+  after: string | null;
+  same: boolean;
+}
+
+export type ChangeKind = "same" | "added" | "removed" | "changed";
+
+export interface TableDiff {
+  columns: { name: string; change: ChangeKind }[];
+  key_choices: string[];
+  /** null なら、行の並びで対応させた */
+  key: string | null;
+  key_repeats: boolean;
+  added: number;
+  removed: number;
+  changed: number;
+  same: number;
+  /** 変わった行だけ。多すぎるときは先頭だけが入る */
+  rows: { change: ChangeKind; number: number; cells: { value: string; before?: string }[] }[];
+}
+
+export type DiffResult =
+  | { kind: "text"; base: string; lines: DiffLine[] }
+  | { kind: "table"; base: string; table: TableDiff };

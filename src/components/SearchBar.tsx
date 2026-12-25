@@ -1,6 +1,7 @@
 import { useRef, useEffect } from "react";
 import { isImeKey } from "../lib/keyboard";
 import { useSearchStore } from "../stores/searchStore";
+import { useDiffStore } from "../stores/diffStore";
 import { useTabStore } from "../stores/tabStore";
 
 export function SearchBar() {
@@ -13,7 +14,10 @@ export function SearchBar() {
   const focusSeq = useSearchStore((s) => s.focusSeq);
 
   // SQLite の表では、一致へ移動する代わりに、文字を含む行だけに絞り込む
+  const activeTabId = useTabStore((s) => s.activeTabId);
   const filtersRows = useTabStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.format === "sqlite");
+
+  const showsDiff = useDiffStore((s) => (activeTabId ? s.bases[activeTabId] !== undefined : false));
 
   useEffect(() => {
     // フォルダ内検索の結果から開いたときは、結果の一覧で続けて選べるようフォーカスを移さない
@@ -31,7 +35,9 @@ export function SearchBar() {
   const { setQuery, setOptions, nextMatch, prevMatch, close } =
     useSearchStore.getState();
 
-  const countLabel = filtersRows
+  const countLabel = showsDiff
+    ? "差分の中は検索できません"
+    : filtersRows
     ? ""
     : matchCount > 0
       ? `${currentMatchIndex + 1} / ${matchCount}`

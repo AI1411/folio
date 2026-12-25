@@ -52,6 +52,8 @@ import { usePdfStore } from "./stores/pdfStore";
 import { useNumberTraceStore } from "./stores/numberTraceStore";
 import { isTableTab, useSqlStore } from "./stores/sqlStore";
 import { useTraceStore } from "./stores/traceStore";
+import { isComparable, useDiffStore } from "./stores/diffStore";
+import { DiffMenu } from "./components/diff/DiffMenu";
 import { useImageStore } from "./stores/imageStore";
 import "./App.css";
 
@@ -185,6 +187,8 @@ function App() {
   const activeTabId = useTabStore((state) => state.activeTabId);
   const sqlOpen = useSqlStore((state) => state.isOpen);
   const tracing = useNumberTraceStore((state) => state.picked !== null);
+  const canCompare = useTabStore((state) => isComparable(state.tabs.find((t) => t.id === state.activeTabId)));
+  const [diffMenu, setDiffMenu] = useState<{ x: number; y: number } | null>(null);
   const commentsOpen = useCommentStore((state) => state.isOpen);
   const commentCount = useCommentStore((state) => state.comments.length);
   const hasTable = useTabStore((state) => state.tabs.some(isTableTab));
@@ -328,6 +332,15 @@ function App() {
       void openFolderWithDialog(() => setSidebarOpen(true));
     },
     "cmd+p": () => setQuickOpen((prev) => (prev === null ? "" : null)),
+    "cmd+shift+d": () => {
+      const { tabs, activeTabId: id } = useTabStore.getState();
+      const tab = tabs.find((t) => t.id === id);
+      if (!tab) return;
+      const { bases, show, close } = useDiffStore.getState();
+      if (bases[tab.id]) close(tab.id);
+      else if (isComparable(tab)) show(tab.id, { kind: "commit" });
+      else showInfo("差分を見られるのは、CSV、TSV、Markdown、テキストです");
+    },
     // 設定
     "cmd+,": () => setSettingsOpen((prev) => !prev),
     // タブ操作
@@ -486,6 +499,7 @@ function App() {
         onSettingsClick={() => setSettingsOpen(true)}
         onRecentClick={() => setRecentMenuOpen((prev) => !prev)}
         onSqlClick={hasTable || sqlOpen ? toggleSqlPanel : undefined}
+        onDiffClick={canCompare ? (x, y) => setDiffMenu({ x, y }) : undefined}
         onCommentsClick={
           commentCount > 0 || commentsOpen ? () => useCommentStore.getState().setOpen(!commentsOpen) : undefined
         }
@@ -526,6 +540,7 @@ function App() {
         </main>
         {commentsOpen && <CommentPanel onJump={(path, place) => { void openPlace(path, place); }} />}
       </div>
+      {diffMenu && <DiffMenu {...diffMenu} onClose={() => setDiffMenu(null)} />}
       {pendingReload && (
         <FileChangedDialog
           filePath={pendingReload.filePath}
