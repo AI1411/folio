@@ -17,7 +17,10 @@ import { useTraceStore } from "../../stores/traceStore";
 import { useTreeStore } from "../../stores/treeStore";
 import { useIsDark } from "../../hooks/useIsDark";
 import { useMarkViewport } from "../../hooks/useMarkViewport";
+import { useTabStore } from "../../stores/tabStore";
 import { TreeViewer } from "./TreeViewer";
+import { ESC, parseAnsiLine } from "../../lib/ansi";
+import { linesAtLevel, openFormats, type MinLevel } from "../../lib/logLines";
 import { isJsonPath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
 
 interface Props {
@@ -35,7 +38,8 @@ const HIGHLIGHT_MAX_CHARS = 300_000;
 type LoadState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; result: TextResult };
+  /** tail は、ファイルの末尾を頼んで読んだものか */
+  | { status: "ready"; result: TextResult; tail: boolean };
 
 const LEVEL_COLOR: Record<LogLevel, string> = {
   error: "var(--danger)",
@@ -45,20 +49,48 @@ const LEVEL_COLOR: Record<LogLevel, string> = {
 };
 
 /** 追記されたログを読み直したとき、変わっていない行の描き直しを省く */
-const Line = memo(function Line({ line, log }: { line: string; log: boolean }) {
+const Line = memo(function Line({ line, log, open, filtered, number }: {
+  line: string;
+  log: boolean;
+  /** 前の行から続いている端末の書式。書式の無いファイルでは null */
+  open: string | null;
+  /** レベルの絞り込みで隠す */
+  filtered?: boolean;
+  /** 隠した行があって数えられないときの、行番号 */
+  number?: number;
+}) {
+  if (filtered) return <span className="line" data-filtered>{"\n"}</span>;
+  const ansi = open !== null && (open !== "" || line.includes(ESC) || line.includes("\r"));
   // 改行は行の外に置く。中に入れると、全部の行が横に並んだ幅になってしまう
   return (
     <>
-      {log ? <LogLineView line={line} /> : <span className="line">{line}</span>}
+      {ansi ? (
+        <AnsiLineView line={line} open={open} number={number} />
+      ) : log ? (
+        <LogLineView line={line} number={number} />
+      ) : (
+        <span className="line">{line}</span>
+      )}
       {"\n"}
     </>
   );
 });
 
-function LogLineView({ line }: { line: string }) {
+/** 端末の色が付いた行。レベルの色は付けず、元の色のまま出す */
+function AnsiLineView({ line, open, number }: { line: string; open: string; number?: number }) {
+  return (
+    <span className="line" data-number={number}>
+      {parseAnsiLine(line, open).spans.map(({ text, style }, i) => (
+        <span key={i} style={style}>{text}</span>
+      ))}
+    </span>
+  );
+}
+
+function LogLineView({ line, number }: { line: string; number?: number }) {
   const { level, timestamp, rest } = parseLogLine(line);
   return (
-    <span className="line" data-level={level ?? undefined}>
+    <span className="line" data-level={level ?? undefined} data-number={number}>
       <span style={{ color: "var(--text-secondary)", opacity: 0.8 }}>{timestamp}</span>
       <span style={level ? { color: LEVEL_COLOR[level], fontWeight: level === "error" ? 600 : undefined } : undefined}>
         {rest}
@@ -69,7 +101,9 @@ function LogLineView({ line }: { line: string }) {
 
 /** 画面に出ている行の番号。行は上から順に並んでいるので、二分探索で両端を探す */
 function linesOnScreen(body: HTMLElement): number[] {
-  const lineEls = body.querySelectorAll(".line");
+  const all = [...body.querySelectorAll(".line")];
+  const indexes = all.flatMap((el, i) => (el.hasAttribute("data-filtered") ? [] : [i]));
+  const lineEls = indexes.map((i) => all[i]);
   const view = body.getBoundingClientRect();
   const firstBelow = (y: number) => {
     let low = 0;
@@ -83,7 +117,7 @@ function linesOnScreen(body: HTMLElement): number[] {
   };
   const from = firstBelow(view.top);
   const to = Math.min(firstBelow(view.bottom), lineEls.length);
-  return Array.from({ length: Math.max(to - from, 0) }, (_, i) => from + i);
+  return Array.from({ length: Math.max(to - from, 0) }, (_, i) => indexes[from + i]);
 }
 
 function ToggleButton({
@@ -116,6 +150,10 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [wrap, setWrap] = useState(false);
   const [pretty, setPretty] = useState(false);
+  /** 出力が続いている標準入力。最初から末尾を見せる */
+  const live = useTabStore((s) => s.tabs.find((t) => t.id === tabId)?.live ?? false);
+  const [tail, setTail] = useState(live);
+  const [minLevel, setMinLevel] = useState<MinLevel>(null);
   const [highlighted, setHighlighted] = useState<{
     src: string;
     lang: string;
@@ -130,13 +168,16 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
 
   useEffect(() => {
     let cancelled = false;
-    readText(filePath)
+    readText(filePath, tail)
       .then((result) => {
         if (cancelled) return;
         setState((prev) =>
-          prev.status === "ready" && prev.result.text === result.text && prev.result.encoding === result.encoding
+          prev.status === "ready" &&
+          prev.tail === tail &&
+          prev.result.text === result.text &&
+          prev.result.encoding === result.encoding
             ? prev
-            : { status: "ready", result }
+            : { status: "ready", result, tail }
         );
         if (markedBodyRef.current) {
           markedBodyRef.current = null;
@@ -152,10 +193,13 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     return () => {
       cancelled = true;
     };
-  }, [filePath, reloadCount]);
+  }, [filePath, reloadCount, tail]);
 
   const raw = state.status === "ready" ? state.result.text : "";
   const truncated = state.status === "ready" && state.result.truncated;
+  /** 途中の行から表示しているので、何行目なのか分からない */
+  const fromMiddle = truncated && state.tail;
+  const numbered = !pretty && !fromMiddle;
   const prettyText = useMemo(
     () => (isJsonPath(filePath) && !truncated ? prettyJson(raw) : null),
     [filePath, raw, truncated],
@@ -196,6 +240,11 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   /** 今の本文の元になった内容 */
   const bodySrc = html && usable ? usable.src : shown;
   const lines = useMemo(() => (html ? null : shown.split("\n")), [html, shown]);
+  const formats = useMemo(() => (lines && !lang ? openFormats(shown, lines) : null), [lines, lang, shown]);
+  const visible = useMemo(
+    () => (lines && logMode && minLevel ? linesAtLevel(lines, minLevel) : null),
+    [lines, logMode, minLevel],
+  );
   // React は渡すオブジェクトが変わるたびに innerHTML を入れ直し、検索の目印を消してしまう
   const content = useMemo(() => (html ? { __html: html } : null), [html]);
 
@@ -204,8 +253,10 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   const showTree = useTreeStore((s) => s.tabs[tabId]?.shown ?? false) && canShowTree;
 
   // ── スクロール位置 ──
-  const bodyKey = `${html ? "html" : "plain"}-${pretty}-${bodySeq}`;
+  const bodyKey = `${html ? "html" : "plain"}-${pretty}-${minLevel}-${bodySeq}`;
   const atEndRef = useRef(false);
+  /** 絞り込みを変えた後も、同じ高さに見せておく行 */
+  const anchorRef = useRef<number | null>(null);
   const shownBodyRef = useRef<{ el: HTMLElement; pretty: boolean } | null>(null);
   const isAtEnd = (el: HTMLElement) => el.scrollHeight - el.clientHeight - el.scrollTop < 8;
   useLayoutEffect(() => {
@@ -220,9 +271,26 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
       el.scrollLeft = kept?.left ?? 0;
     }
     // ログの末尾を見ているときは、追記された行を追いかける
-    if (prev && atEndRef.current) el.scrollTop = el.scrollHeight;
+    if (prev ? atEndRef.current : live) el.scrollTop = el.scrollHeight;
+    if (anchorRef.current !== null) {
+      const from = anchorRef.current;
+      anchorRef.current = null;
+      const target = [...el.querySelectorAll(".line")].slice(from).find((line) => !line.hasAttribute("data-filtered"));
+      if (target) {
+        const offset = target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        el.scrollTop += offset - el.clientHeight / 3;
+      }
+    }
     atEndRef.current = logMode && isAtEnd(el);
-  }, [tabId, state.status, showTree, content, lines, bodyKey, pretty, logMode]);
+  }, [tabId, state.status, showTree, content, lines, bodyKey, pretty, logMode, live]);
+
+  const changeLevel = (next: MinLevel) => {
+    if (bodyRef.current && !atEndRef.current) {
+      const onScreen = linesOnScreen(bodyRef.current);
+      anchorRef.current = onScreen[Math.floor(onScreen.length / 3)] ?? null;
+    }
+    setMinLevel(next);
+  };
 
   // ── 検索 ──
   /** 今の検索を始めたときの内容。ファイルの読み直しで変わったのかを見分ける */
@@ -239,7 +307,11 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   const [handledJumpSeq, setHandledJumpSeq] = useState(0);
   if (isActive && handledJumpSeq !== jumpSeq) {
     setHandledJumpSeq(jumpSeq);
-    if (pretty && jumpPlace(filePath, "line")) setPretty(false);
+    if (jumpPlace(filePath, "line")) {
+      if (pretty) setPretty(false);
+      if (tail) setTail(false);
+      if (minLevel) setMinLevel(null);
+    }
   }
 
   // ツリーでは行を指せないので、テキスト表示に戻す
@@ -254,6 +326,8 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   // 同じ値を追って移ってきたときも、行で指せる表示にする
   const traceJumping = useTraceStore((s) => s.jumping && s.current?.tabId === tabId);
   if (isActive && traceJumping && pretty) setPretty(false);
+  if (isActive && traceJumping && tail) setTail(false);
+  if (isActive && traceJumping && minLevel) setMinLevel(null);
   useEffect(() => {
     if (isActive && traceJumping && showTree) useTreeStore.getState().setShown(tabId, false);
   }, [isActive, tabId, traceJumping, showTree]);
@@ -270,14 +344,14 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     if (matches.length > 0) markedBodyRef.current = el;
 
     // ファイルの読み直しで中身が変わっただけなら、指している一致も読んでいる場所も変えない
-    const key = JSON.stringify([searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq, pretty, showTree]);
+    const key = JSON.stringify([searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq, numbered, pretty, showTree, minLevel]);
     const sameSearch = searchedRef.current?.key === key;
     if (!sameSearch) searchedRef.current = { key, src: bodySrc };
     skipMatchScrollRef.current = searchedRef.current?.src !== bodySrc;
     let index = sameSearch
       ? Math.max(0, Math.min(useSearchStore.getState().currentMatchIndex, matches.length - 1))
       : 0;
-    const place = pretty ? null : jumpPlace(filePath, "line");
+    const place = numbered ? jumpPlace(filePath, "line") : null;
     if (place && searchQuery) {
       const found = matches.findIndex((m) => m.line === place.line);
       index = Math.max(found, 0);
@@ -291,7 +365,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     }
     useSearchStore.getState().setMatchCount(matches.length, index);
   }, [
-    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, truncated, filePath,
+    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, truncated, filePath,
     searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq,
   ]);
 
@@ -305,8 +379,8 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     skipMatchScrollRef.current = false;
     return () => current.marks.forEach((m) => m.removeAttribute("data-current"));
   }, [
-    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, searchQuery, searchUseRegex, searchCaseSensitive,
-    jumpSeq, currentMatchIndex,
+    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, searchQuery, searchUseRegex,
+    searchCaseSensitive, jumpSeq, currentMatchIndex,
   ]);
 
   // ── 行番号の指定 (main.rs:120) ──
@@ -315,7 +389,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     const el = bodyRef.current;
     if (!el || !isActive || !ready) return;
     el.querySelector("[data-target-line]")?.removeAttribute("data-target-line");
-    const place = pretty || searchQuery ? null : jumpPlace(filePath, "line");
+    const place = !numbered || searchQuery ? null : jumpPlace(filePath, "line");
     if (!place) return;
     const lineEls = el.querySelectorAll(".line");
     const target = lineEls[Math.min(place.line, lineEls.length - 1)];
@@ -335,18 +409,21 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     if (last?.seq === seq && (last.el === el || last.src !== bodySrc)) return;
     target?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [
-    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, truncated, filePath, searchQuery, jumpSeq,
+    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, truncated, filePath, searchQuery, jumpSeq,
   ]);
 
   // ── 前回読んだ後の変化の印 ──
   const marks = useReadMarksStore((s) => s.tabs[tabId]);
-  const units = useMemo(() => (ready ? raw.split(/\r?\n/).map(hashUnit) : null), [ready, raw]);
+  const units = useMemo(
+    () => (ready && !fromMiddle ? raw.split(/\r?\n/).map(hashUnit) : null),
+    [ready, fromMiddle, raw],
+  );
   useEffect(() => {
     if (units) void useReadMarksStore.getState().load(tabId, { path: filePath, part: "" }, { units });
   }, [tabId, filePath, units]);
 
   // 整形やツリーの表示には元の行が無いので、印はテキスト表示だけに付ける
-  const marksShown = marks && !pretty && !showTree && bodySrc === raw && marks.total === units?.length ? marks : null;
+  const marksShown = marks && numbered && !showTree && bodySrc === raw && marks.total === units?.length ? marks : null;
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
@@ -360,10 +437,10 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
 
   const [revealing, setRevealing] = useState<{ line: number } | null>(null);
   useEffect(() => {
-    if (!revealing || pretty || showTree) return;
+    if (!revealing || pretty || minLevel || showTree) return;
     const lineEls = bodyRef.current?.querySelectorAll(".line");
     lineEls?.[Math.min(revealing.line, lineEls.length - 1)]?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [revealing, pretty, showTree]);
+  }, [revealing, pretty, minLevel, showTree]);
 
   useMarkViewport(
     tabId,
@@ -374,6 +451,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
           idOf: (position) => units?.[position],
           reveal: (position) => {
             setPretty(false);
+            setMinLevel(null);
             if (showTree) useTreeStore.getState().setShown(tabId, false);
             setRevealing({ line: position });
           },
@@ -418,15 +496,55 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
             {prettyText !== null && (
               <ToggleButton active={pretty} onClick={() => setPretty((v) => !v)}>JSON を整形</ToggleButton>
             )}
+            {logMode && (
+              <>
+                <select
+                  aria-label="表示するレベル"
+                  value={minLevel ?? ""}
+                  onChange={(e) => changeLevel((e.target.value || null) as MinLevel)}
+                  className="h-6 px-1.5 rounded border text-xs"
+                  style={{
+                    borderColor: minLevel ? "var(--accent)" : "var(--border)",
+                    color: minLevel ? "var(--accent)" : "var(--text-secondary)",
+                    backgroundColor: "var(--viewer-bg)",
+                  }}
+                >
+                  <option value="">すべてのレベル</option>
+                  <option value="info">INFO 以上</option>
+                  <option value="warn">WARN 以上</option>
+                  <option value="error">ERROR だけ</option>
+                </select>
+                {truncated && (
+                  <ToggleButton
+                    active={tail}
+                    onClick={() => {
+                      atEndRef.current = !tail;
+                      if (tail) anchorRef.current = 0;
+                      setTail(!tail);
+                    }}
+                  >
+                    末尾を表示
+                  </ToggleButton>
+                )}
+                <ToggleButton
+                  onClick={() => {
+                    if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+                  }}
+                >
+                  一番下へ
+                </ToggleButton>
+              </>
+            )}
           </>
         )}
         <span className="ml-auto">
-          {state.result.encoding} · {shown.split("\n").length.toLocaleString()} 行
+          {state.result.encoding} · {visible && `${visible.filter(Boolean).length.toLocaleString()} / `}
+          {shown.split("\n").length.toLocaleString()} 行
         </span>
       </div>
       {truncated && (
         <div className="px-3 py-1.5 text-xs shrink-0" style={{ color: "var(--accent)", borderBottom: "1px solid var(--border)" }}>
-          ファイルが大きいため、先頭 5 MB だけを表示しています
+          ファイルが大きいため、{fromMiddle ? "末尾の約 5 MB" : "先頭 5 MB"} だけを表示しています
         </div>
       )}
       {showTree ? (
@@ -440,10 +558,10 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
             atEndRef.current = logMode && isAtEnd(el);
             keepScroll(tabId, { top: el.scrollTop, left: el.scrollLeft });
           }}
-          className={`text-viewer flex-1 overflow-auto${wrap ? " text-viewer-wrap" : ""}`}
+          className={`text-viewer flex-1 overflow-auto${wrap ? " text-viewer-wrap" : ""}${fromMiddle ? " text-viewer-unnumbered" : ""}`}
           data-testid="text-viewer-body"
           data-trace="text"
-          data-trace-lines={pretty ? undefined : true}
+          data-trace-lines={numbered || undefined}
         >
           {content ? (
             <div dangerouslySetInnerHTML={content} />
@@ -451,7 +569,14 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
             <pre>
               <code>
                 {lines!.map((line, i) => (
-                  <Line key={i} line={line} log={logMode} />
+                  <Line
+                    key={i}
+                    line={line}
+                    log={logMode}
+                    open={formats && formats[i]}
+                    filtered={visible ? !visible[i] : undefined}
+                    number={visible ? i + 1 : undefined}
+                  />
                 ))}
               </code>
             </pre>

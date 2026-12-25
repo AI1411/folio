@@ -61,7 +61,7 @@ async function handleOpenPath(
   setActiveTab: ReturnType<typeof useTabStore.getState>["setActiveTab"],
   onFolderOpened?: () => void,
   /** 標準入力を保存したファイルなど、後で消えるもの。「最近のファイル」に残さない */
-  temporary = false
+  { temporary = false, live = false } = {}
 ) {
   try {
     // フォルダなら、サイドバーにツリーとして開く
@@ -86,8 +86,11 @@ async function handleOpenPath(
         isDirty: false,
         reloadCount: 0,
         temporary,
+        live,
       });
       setActiveTab(id);
+      // 監視が始まるまでの間に届いた出力を取りこぼさない
+      if (live) setTimeout(() => useTabStore.getState().bumpReload(id), 1500);
     }
     if (temporary) return;
     useRecentFilesStore.getState().addRecentFile({
@@ -438,8 +441,8 @@ function App() {
     // 指定した順にタブを並べ、最後のものを表示する
     const openRequests = async (requests: OpenRequest[]) => {
       const { addTab, setActiveTab } = useTabStore.getState();
-      for (const { path, line, temporary } of requests) {
-        await handleOpenPath(path, addTab, setActiveTab, () => setSidebarOpen(true), temporary);
+      for (const { path, line, temporary, live } of requests) {
+        await handleOpenPath(path, addTab, setActiveTab, () => setSidebarOpen(true), { temporary, live });
         if (line !== null && supportsLine(path) && isShown(path)) {
           useSearchStore.getState().goToLine(path, Math.max(line - 1, 0));
         }

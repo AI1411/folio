@@ -377,6 +377,10 @@ mark[data-current] { background-color: #f59e0b; }
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .text-viewer mark { scroll-margin-inline: 4em; }
+/* 絞り込みで隠した行。行の番号と選択範囲が元のファイルとずれないよう、改行だけを残す */
+.text-viewer .line[data-filtered] { display: none; }
+.text-viewer .line[data-number]::before { content: attr(data-number); }
+.text-viewer-unnumbered .line::before { visibility: hidden; }
 .text-viewer .line::before {
   counter-increment: ln;
   content: counter(ln);
@@ -390,6 +394,28 @@ mark[data-current] { background-color: #f59e0b; }
 }
 .text-viewer-wrap pre { min-width: 0; }
 .text-viewer-wrap .line { white-space: pre-wrap; word-break: break-all; padding-left: 5.75em; text-indent: -5.75em; }
+
+/* 端末の 16 色 */
+:root {
+  --ansi-0: #52525b; --ansi-1: #f87171; --ansi-2: #4ade80; --ansi-3: #facc15;
+  --ansi-4: #60a5fa; --ansi-5: #e879f9; --ansi-6: #22d3ee; --ansi-7: #d4d4d8;
+  --ansi-8: #8b8b95; --ansi-9: #fca5a5; --ansi-10: #86efac; --ansi-11: #fde047;
+  --ansi-12: #93c5fd; --ansi-13: #f0abfc; --ansi-14: #67e8f9; --ansi-15: #ffffff;
+}
+[data-theme="light"] {
+  --ansi-0: #1c1917; --ansi-1: #b91c1c; --ansi-2: #15803d; --ansi-3: #92400e;
+  --ansi-4: #1d4ed8; --ansi-5: #a21caf; --ansi-6: #0e7490; --ansi-7: #57534e;
+  --ansi-8: #78716c; --ansi-9: #dc2626; --ansi-10: #166534; --ansi-11: #a16207;
+  --ansi-12: #2563eb; --ansi-13: #c026d3; --ansi-14: #155e75; --ansi-15: #292524;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) {
+    --ansi-0: #1c1917; --ansi-1: #b91c1c; --ansi-2: #15803d; --ansi-3: #92400e;
+    --ansi-4: #1d4ed8; --ansi-5: #a21caf; --ansi-6: #0e7490; --ansi-7: #57534e;
+    --ansi-8: #78716c; --ansi-9: #dc2626; --ansi-10: #166534; --ansi-11: #a16207;
+    --ansi-12: #2563eb; --ansi-13: #c026d3; --ansi-14: #155e75; --ansi-15: #292524;
+  }
+}
 
 /* コメントを付けた行 */
 .text-viewer .line[data-commented],

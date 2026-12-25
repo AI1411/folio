@@ -80,7 +80,7 @@ pub(crate) fn is_sqlite(path: &Path) -> bool {
         && head == SQLITE_MAGIC
 }
 
-fn wal_path(path: &Path) -> PathBuf {
+pub(crate) fn wal_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push("-wal");
     name.into()

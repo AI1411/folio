@@ -4740,6 +4740,7 @@ dependencies = [
  "icu_normalizer",
  "image",
  "imara-diff",
+ "libc",
  "notify",
  "objc2-core-foundation",
  "objc2-core-graphics",
