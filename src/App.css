@@ -385,6 +385,12 @@ mark[data-current] { background-color: #f59e0b; }
 .text-viewer-wrap pre { min-width: 0; }
 .text-viewer-wrap .line { white-space: pre-wrap; word-break: break-all; padding-left: 5.75em; text-indent: -5.75em; }
 
+/* コメントを付けた行 */
+.text-viewer .line[data-commented],
+.markdown-body [data-commented]:nth-child(n) {
+  background-color: color-mix(in srgb, var(--info) 16%, transparent);
+}
+
 /* JSON / YAML のツリー */
 .tree-viewer {
   --tree-key: #fbbf24;

@@ -1,0 +1,98 @@
+import { usePdfStore } from "../stores/pdfStore";
+import { useMarkdownStore } from "../stores/markdownStore";
+import type { Tab } from "../stores/tabStore";
+import { linesOf } from "./unreadBlocks";
+
+/** コメントを付ける場所。行は 1 始まりで、to の行も含む。none は、整形した JSON など元の行が分からないとき */
+export type PassagePlace =
+  | { kind: "lines"; from: number; to: number }
+  | { kind: "page"; page: number }
+  | { kind: "none" };
+
+export interface Passage {
+  filePath: string;
+  place: PassagePlace;
+  quote: string;
+  /** 編集中の入力欄から選んだときの、本文全体。ディスクの内容とは違うことがある */
+  source: string | null;
+}
+
+const newlines = (s: string) => s.split("\n").length - 1;
+
+/** 前後の空行を除いた選択範囲が、何行目から何行目までか */
+function lineSpan(before: string, selected: string): PassagePlace {
+  const lead = /^\s*\n/.exec(selected)?.[0] ?? "";
+  const from = newlines(before) + newlines(lead) + 1;
+  return { kind: "lines", from, to: from + newlines(selected.slice(lead.length).trimEnd()) };
+}
+
+/** プレビューの選択範囲に文字が掛かっている段落の、元のファイルでの行 */
+function previewPlace(root: Element, range: Range): PassagePlace {
+  let from = Infinity;
+  let to = 0;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (!range.intersectsNode(node)) continue;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : node.length;
+    const block = node.data.slice(start, end).trim() && node.parentElement?.closest("[data-lines]");
+    const lines = block ? linesOf(block) : null;
+    if (!lines) continue;
+    // 箇条書きの項目の範囲には、入れ子の項目も入っている。項目自身の文なら、その手前までにする
+    const nested = block && block.querySelector("[data-lines]");
+    const inner = nested && node.compareDocumentPosition(nested) & Node.DOCUMENT_POSITION_FOLLOWING ? linesOf(nested) : null;
+    from = Math.min(from, lines[0] + 1);
+    to = Math.max(to, inner ? inner[0] : lines[1]);
+  }
+  return to > 0 ? { kind: "lines", from, to: Math.max(from, to) } : { kind: "none" };
+}
+
+/** 表示中のタブで選択している文章。コメントを付けられる形式でないか、何も選んでいなければ null */
+export function pickPassage(tab: Tab | undefined): Passage | null {
+  if (!tab) return null;
+  const view = document.querySelector(`[data-tab-view="${CSS.escape(tab.id)}"]`);
+  if (!view) return null;
+
+  const input = document.activeElement;
+  if (input instanceof HTMLTextAreaElement && view.contains(input)) {
+    const selected = input.value.slice(input.selectionStart, input.selectionEnd);
+    if (!selected.trim()) return null;
+    const place = lineSpan(input.value.slice(0, input.selectionStart), selected);
+    return { filePath: tab.filePath, place, quote: selected.trim(), source: input.value };
+  }
+
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  const start = range.startContainer;
+  const from = start instanceof Element ? start : start.parentElement;
+  if (!from || !view.contains(from)) return null;
+  const selected = selection.toString() || range.toString();
+  if (!selected.trim()) return null;
+  // コードは 1 行目の字下げにも意味があるので、空行だけを除く
+  const quote = selected.replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
+  const base = { filePath: tab.filePath, quote, source: null };
+
+  const text = from.closest(".text-viewer");
+  if (text) {
+    if (!text.hasAttribute("data-trace-lines")) return { ...base, place: { kind: "none" } };
+    const before = document.createRange();
+    before.selectNodeContents(text);
+    before.setEnd(range.startContainer, range.startOffset);
+    return { ...base, place: lineSpan(before.toString(), range.toString()) };
+  }
+  const preview = from.closest(".markdown-body");
+  if (preview) {
+    // 分割表示のプレビューは、保存前の編集内容から作られている
+    const { isDirty, editContent } = useMarkdownStore.getState().tabs[tab.id] ?? {};
+    return { ...base, source: (isDirty && editContent) || null, place: previewPlace(preview, range) };
+  }
+  if (from.closest(".textLayer")) {
+    const shown = from.closest("[data-pdf-page]")?.getAttribute("data-pdf-page");
+    const page = shown ? Number(shown) + 1 : (usePdfStore.getState().tabs[tab.id]?.currentPage ?? 1);
+    // PDF には、「人」や「行」が見た目の同じ部首の文字 (U+2F08 など) になっているものがある
+    const normal = quote.replace(/[\u2f00-\u2fd5]/g, (c) => c.normalize("NFKC"));
+    return { ...base, quote: normal, place: { kind: "page", page } };
+  }
+  return null;
+}
