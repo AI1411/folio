@@ -22,6 +22,8 @@ interface Props {
   /** line は 0 始まり。指定がないか、行を指定できない形式なら null */
   onOpen: (path: string, line: number | null) => void;
   onClose: () => void;
+  /** 最初から入れておく文字 */
+  initialInput?: string;
 }
 
 interface FolderFiles {
@@ -56,11 +58,11 @@ function Highlighted({ match, start, end }: { match: QuickMatch; start: number; 
   return <>{parts}</>;
 }
 
-export function QuickOpen({ onOpen, onClose }: Props) {
+export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
   const root = useFolderStore((s) => s.root);
   const recentFiles = useRecentFilesStore((s) => s.recentFiles);
   const activePath = useTabStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.filePath);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialInput);
   const [selected, setSelected] = useState(0);
   const [files, setFiles] = useState(lastFiles);
   const [error, setError] = useState<string | null>(null);

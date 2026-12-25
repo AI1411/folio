@@ -11,6 +11,7 @@ import { useNumberMenu } from "./trace/NumberMenu";
 import { UnreadBar } from "./UnreadBar";
 import { TraceBar } from "./TraceBar";
 import { useCommentMarks } from "../hooks/useCommentMarks";
+import { usePathLinks, type OpenPath } from "../hooks/usePathLinks";
 import { useTraceView } from "../hooks/useTraceView";
 import type { Tab } from "../stores/tabStore";
 
@@ -54,15 +55,23 @@ function renderViewer(tab: Tab, isActive: boolean) {
   );
 }
 
-export function ViewerArea() {
+interface Props {
+  /** 本文に書かれたパスのファイルを開く。line は 0 始まり */
+  onOpenPath?: OpenPath;
+  /** 本文に書かれたパスに当たるファイルが複数あるとき、名前で選ばせる */
+  onChoosePath?: (input: string) => void;
+}
+
+export function ViewerArea({ onOpenPath, onChoosePath }: Props) {
   const activeTabId = useTabStore((s) => s.activeTabId);
   const tabs = useTabStore((s) => s.tabs);
   // 前回のタブをまとめて開き直しても起動が重くならないよう、一度も表示していないタブは読み込まない
   const [shownIds, setShownIds] = useState<ReadonlySet<string>>(new Set());
   if (activeTabId && !shownIds.has(activeTabId)) setShownIds(new Set([...shownIds, activeTabId]));
 
-  const { onContextMenu, numberMenu } = useNumberMenu();
   const areaRef = useRef<HTMLDivElement>(null);
+  const openLink = usePathLinks(areaRef, onOpenPath, onChoosePath);
+  const { onContextMenu, numberMenu } = useNumberMenu(openLink);
   const traceClickedValue = useTraceView(areaRef);
   useCommentMarks(areaRef);
 
