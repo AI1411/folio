@@ -13,6 +13,8 @@ export interface OpenRequest {
   /** 1 始まりの行番号 */
   line: number | null;
   temporary: boolean;
+  /** 標準入力の出力がまだ続いている */
+  live?: boolean;
 }
 
 // Rust の CsvMeta に対応

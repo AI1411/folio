@@ -11,6 +11,8 @@ export interface Tab {
   reloadCount: number;
   /** 標準入力を保存したファイルなど、後で消えるもの。次回の起動時には開き直さない */
   temporary?: boolean;
+  /** 開いたときに出力が続いていた標準入力。末尾を追って表示する */
+  live?: boolean;
 }
 
 interface TabState {

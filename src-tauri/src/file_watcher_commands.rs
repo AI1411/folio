@@ -26,9 +26,16 @@ pub fn watch_file(
     if watchers.contains_key(&path) {
         return Ok(());
     }
-    let path_clone = path.clone();
-    let app_clone = app.clone();
-    let file = Path::new(&path);
+    let changed = path.clone();
+    let watcher = watch(Path::new(&path), move || {
+        let _ = app.emit("file-changed", changed.clone());
+    })
+    .map_err(|e| e.to_string())?;
+    watchers.insert(path, watcher);
+    Ok(())
+}
+
+fn watch(file: &Path, on_change: impl Fn() + Send + 'static) -> notify::Result<RecommendedWatcher> {
     // SQLite は、書き込みを隣の -wal だけに残すことがある。-wal は後から作られるので、フォルダごと見る
     let database = is_sqlite(file)
         .then(|| Some((file.parent()?.to_path_buf(), file.file_name()?.to_owned())))
@@ -42,19 +49,13 @@ pub fn watch_file(
                 }
             }
             match event.kind {
-                EventKind::Modify(_) | EventKind::Create(_) => {
-                    let _ = app_clone.emit("file-changed", path_clone.clone());
-                }
+                EventKind::Modify(_) | EventKind::Create(_) => on_change(),
                 _ => {}
             }
         }
-    })
-    .map_err(|e| e.to_string())?;
-    watcher
-        .watch(&target, RecursiveMode::NonRecursive)
-        .map_err(|e| e.to_string())?;
-    watchers.insert(path, watcher);
-    Ok(())
+    })?;
+    watcher.watch(&target, RecursiveMode::NonRecursive)?;
+    Ok(watcher)
 }
 
 #[tauri::command]
@@ -62,4 +63,53 @@ pub fn unwatch_file(path: String, state: tauri::State<WatcherState>) -> Result<(
     let mut watchers = state.0.lock().unwrap();
     watchers.remove(&path);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::io::Write;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn changes(file: &Path) -> (RecommendedWatcher, mpsc::Receiver<()>) {
+        let (sender, receiver) = mpsc::channel();
+        let watcher = watch(file, move || {
+            let _ = sender.send(());
+        })
+        .unwrap();
+        // 監視を始める前の書き込みが、遅れて届くことがある
+        while receiver.recv_timeout(Duration::from_millis(700)).is_ok() {}
+        (watcher, receiver)
+    }
+
+    #[test]
+    fn notices_appended_lines_and_writes_to_the_wal() {
+        let dir = std::env::temp_dir().join(format!("folio_watch_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let long = Duration::from_secs(10);
+
+        let log = dir.join("a.log");
+        fs::write(&log, "1\n").unwrap();
+        let (_watcher, news) = changes(&log);
+        let mut file = fs::OpenOptions::new().append(true).open(&log).unwrap();
+        file.write_all(b"2\n").unwrap();
+        drop(file);
+        news.recv_timeout(long).unwrap();
+
+        let db = dir.join("a.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE t (id)")
+            .unwrap();
+        let (_watcher, news) = changes(&db);
+        fs::write(dir.join("other.txt"), "x").unwrap();
+        assert!(news.recv_timeout(Duration::from_millis(700)).is_err());
+        conn.execute_batch("INSERT INTO t VALUES (1)").unwrap();
+        news.recv_timeout(long).unwrap();
+        drop(conn);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

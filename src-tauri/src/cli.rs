@@ -10,7 +10,11 @@ use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
+
+use crate::text_commands::TEXT_EXTENSIONS;
 
 pub const COMMAND_NAME: &str = "folio";
 
@@ -19,7 +23,7 @@ const HELP: &str = "\
   folio                      Folio を起動する
   folio <ファイル>[:行] ...  ファイルを開き、指定した行へ移動する
   folio <フォルダ>           フォルダをサイドバーに開く
-  <コマンド> | folio -       コマンドの出力を開く
+  <コマンド> | folio -       コマンドの出力を開く。続いている間は、届くたびに表示する
 
 オプション:
   -t, --type <拡張子>  標準入力の形式を指定する (例: csv)。省略すると内容から判定する
@@ -30,6 +34,10 @@ const HELP: &str = "\
 
 /// 判定のために JSON として読む上限。テキスト表示の上限に合わせている
 const MAX_JSON_SNIFF_BYTES: u64 = 5 * 1024 * 1024;
+/// 出力の途中で形式を見分けるために読む量
+const MAX_LIVE_SNIFF_BYTES: u64 = 64 * 1024;
+/// 最初の出力が届いてからこの時間で終わらなければ、続いている出力とみなして開く
+const LIVE_GRACE: Duration = Duration::from_secs(1);
 /// 標準入力を保存したファイルを残しておく期間
 const KEEP_STDIN_FILES: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -41,6 +49,9 @@ pub struct OpenRequest {
     pub line: Option<u32>,
     /// 標準入力を保存したファイル。「最近のファイル」に残さない
     pub temporary: bool,
+    /// 標準入力の出力がまだ続いている。末尾を追って表示する
+    #[serde(default)]
+    pub live: bool,
 }
 
 impl OpenRequest {
@@ -49,6 +60,7 @@ impl OpenRequest {
             path,
             line: None,
             temporary: false,
+            live: false,
         }
     }
 }
@@ -108,19 +120,23 @@ fn execute(args: Vec<OsString>) -> Result<(), String> {
 
     let base = exchange_dir()?;
     remove_old_stdin_files(&base);
+    let mut rest = None;
     let requests = targets
         .into_iter()
         .map(|target| match target {
             Target::Path(arg) => resolve_path(&arg),
             Target::Stdin => {
-                let stdin = io::stdin();
-                if stdin.is_terminal() {
+                if io::stdin().is_terminal() {
                     let _ = writeln!(
                         io::stderr(),
                         "folio: 入力を待っています (Control-D で終わり)"
                     );
                 }
-                save_stdin(&base, stdin.lock(), stdin_type.as_deref())
+                let ready = StdinCopy::start(&base, io::stdin())
+                    .map_err(stdin_error)?
+                    .wait(stdin_type.as_deref(), LIVE_GRACE)?;
+                rest = ready.rest;
+                Ok(ready.request)
             }
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -128,7 +144,20 @@ fn execute(args: Vec<OsString>) -> Result<(), String> {
     let file = write_request(&base, &requests)?;
     launch(&app, Some(&file)).inspect_err(|_| {
         let _ = fs::remove_file(&file);
-    })
+    })?;
+    let Some(rest) = rest else {
+        return Ok(());
+    };
+    if !io::stdin().is_terminal() {
+        let _ = writeln!(
+            io::stderr(),
+            "folio: 出力を表示しています (Control-C で、出力元のコマンドを止めます)"
+        );
+        // Control-C は出力元にも届く。止まる直前の出力まで残せるよう、こちらは入力が終わるまで待つ
+        // SAFETY: シグナルを無視する設定にするだけで、ハンドラーは登録しない
+        unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
+    }
+    rest.finish()
 }
 
 fn parse_args(args: Vec<OsString>) -> Result<Action, String> {
@@ -199,6 +228,7 @@ fn resolve_path(arg: &OsStr) -> Result<OpenRequest, String> {
         path,
         line,
         temporary: false,
+        live: false,
     })
 }
 
@@ -237,26 +267,108 @@ fn absolute(path: &Path) -> io::Result<PathBuf> {
     Ok(parent.canonicalize()?.join(name))
 }
 
-/// 標準入力を最後まで読んで保存する。内容に秘密が含まれ得るので、本人だけが読めるようにする
-fn save_stdin(
-    base: &Path,
-    input: impl Read,
-    file_type: Option<&str>,
-) -> Result<OpenRequest, String> {
-    let io_error = |e: io::Error| format!("標準入力を保存できませんでした: {e}");
-    let dir = private_dir(&base.join("stdin")).map_err(io_error)?;
-    let stem = format!(
-        "stdin-{}-{}",
-        chrono::Local::now().format("%H%M%S"),
-        std::process::id()
-    );
-    let partial = dir.join(format!("{stem}.partial"));
+/// 標準入力を保存しているスレッドからの知らせ
+enum Copied {
+    /// 最初の出力が届いた
+    Started,
+    /// 出力が終わった。値は保存したバイト数
+    Finished(io::Result<u64>),
+}
 
-    let result = (|| {
-        let mut file = private_file(&partial).map_err(io_error)?;
-        let size = io::copy(&mut input.take(crate::MAX_OPEN_FILE_SIZE + 1), &mut file)
-            .map_err(io_error)?;
-        drop(file);
+/// 標準入力をファイルに保存する。内容に秘密が含まれ得るので、本人だけが読めるようにする
+struct StdinCopy {
+    /// 書き込み先。途中で名前を変えるので、書き込む間と変える間はロックする
+    path: Arc<Mutex<PathBuf>>,
+    news: Receiver<Copied>,
+    stem: PathBuf,
+}
+
+/// 開けるようになった標準入力
+struct ReadyStdin {
+    request: OpenRequest,
+    /// まだ出力が続いている。保存が終わるまで待つ必要がある
+    rest: Option<StdinCopy>,
+}
+
+fn stdin_error(e: io::Error) -> String {
+    format!("標準入力を保存できませんでした: {e}")
+}
+
+impl StdinCopy {
+    fn start(base: &Path, input: impl Read + Send + 'static) -> io::Result<Self> {
+        let stem = private_dir(&base.join("stdin"))?.join(format!(
+            "stdin-{}-{}",
+            chrono::Local::now().format("%H%M%S"),
+            std::process::id()
+        ));
+        let partial = with_extension(&stem, "partial");
+        private_file(&partial)?;
+        let path = Arc::new(Mutex::new(partial));
+        let (sender, news) = mpsc::channel();
+        let target = Arc::clone(&path);
+        std::thread::spawn(move || {
+            let result = copy_stdin(input, &target, &sender);
+            let _ = sender.send(Copied::Finished(result));
+        });
+        Ok(Self { path, news, stem })
+    }
+
+    fn lock_path(&self) -> MutexGuard<'_, PathBuf> {
+        self.path.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn rename(&self, ext: &str) -> Result<String, String> {
+        let mut path = self.lock_path();
+        let renamed = with_extension(&self.stem, ext);
+        fs::rename(&*path, &renamed).map_err(stdin_error)?;
+        *path = renamed;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// 出力が終わるか、終わらないまま開けるようになるまで待つ
+    fn wait(self, file_type: Option<&str>, grace: Duration) -> Result<ReadyStdin, String> {
+        let result = self.wait_until_ready(file_type, grace);
+        match result {
+            Ok((request, live)) => Ok(ReadyStdin {
+                request,
+                rest: live.then_some(self),
+            }),
+            Err(message) => {
+                let _ = fs::remove_file(&*self.lock_path());
+                Err(message)
+            }
+        }
+    }
+
+    fn wait_until_ready(
+        &self,
+        file_type: Option<&str>,
+        grace: Duration,
+    ) -> Result<(OpenRequest, bool), String> {
+        let request = |path, live| OpenRequest {
+            path,
+            line: None,
+            temporary: true,
+            live,
+        };
+        let mut news = self.news.recv().map_err(|e| e.to_string())?;
+        // すぐに終わる出力は、終わってから内容を見て形式を決める
+        while !matches!(news, Copied::Finished(_)) {
+            match self.news.recv_timeout(grace) {
+                Ok(next) => news = next,
+                Err(RecvTimeoutError::Disconnected) => return Err("標準入力を読めません".into()),
+                Err(RecvTimeoutError::Timeout) => {
+                    let ext = live_extension(&self.lock_path(), file_type).map_err(stdin_error)?;
+                    if let Some(ext) = ext {
+                        return Ok((request(self.rename(&ext)?, true), true));
+                    }
+                }
+            }
+        }
+        let Copied::Finished(size) = news else {
+            unreachable!()
+        };
+        let size = size.map_err(stdin_error)?;
         if size == 0 {
             return Err("標準入力が空です".to_string());
         }
@@ -264,36 +376,92 @@ fn save_stdin(
             return Err("標準入力が大きすぎます (最大 1 GB)".to_string());
         }
         let ext = match file_type {
-            Some(ext) => ext.to_string(),
-            None => guess_extension(&partial, size)
-                .map_err(io_error)?
-                .to_string(),
+            Some(ext) => ext,
+            None => guess_extension(&self.lock_path(), size).map_err(stdin_error)?,
         };
-        let path = dir.join(format!("{stem}.{ext}"));
-        fs::rename(&partial, &path).map_err(io_error)?;
-        let path_text = path.to_string_lossy().into_owned();
-        if let Err(e) = crate::open_file(path_text.clone()) {
-            let _ = fs::remove_file(&path);
-            return Err(e);
-        }
-        Ok(OpenRequest {
-            path: path_text,
-            line: None,
-            temporary: true,
-        })
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&partial);
+        let path = self.rename(ext)?;
+        crate::open_file(path.clone())?;
+        Ok((request(path, false), false))
     }
-    result
+
+    /// 開いた後も続く出力を、終わるまで保存する
+    fn finish(self) -> Result<(), String> {
+        for news in self.news {
+            if let Copied::Finished(size) = news {
+                return match size.map_err(stdin_error)? {
+                    size if size > crate::MAX_OPEN_FILE_SIZE => {
+                        Err("1 GB を超えた分は保存しませんでした".to_string())
+                    }
+                    _ => Ok(()),
+                };
+            }
+        }
+        Ok(())
+    }
 }
 
-/// 内容から拡張子を決める。CSV は普通の文章と区別しきれないので、--type で指定してもらう
-fn guess_extension(path: &Path, size: u64) -> io::Result<&'static str> {
+/// 名前に点が入っていても、置き換えずに後ろへ付ける
+fn with_extension(stem: &Path, ext: &str) -> PathBuf {
+    let mut name = stem.as_os_str().to_owned();
+    name.push(".");
+    name.push(ext);
+    name.into()
+}
+
+fn copy_stdin(
+    mut input: impl Read,
+    path: &Mutex<PathBuf>,
+    sender: &Sender<Copied>,
+) -> io::Result<u64> {
+    let mut buffer = vec![0; 64 * 1024];
+    let mut size = 0;
+    loop {
+        let read = match input.read(&mut buffer) {
+            Ok(0) => return Ok(size),
+            Ok(read) => read,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        // 上限を超えても読み続ける。途中でやめると、出力元のコマンドが止まってしまう
+        if size <= crate::MAX_OPEN_FILE_SIZE {
+            let path = path.lock().unwrap_or_else(|e| e.into_inner());
+            // macOS は、開いたままのファイルへの書き込みを、閉じるまで知らせないことがある
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&*path)?
+                .write_all(&buffer[..read])?;
+        }
+        if size == 0 {
+            let _ = sender.send(Copied::Started);
+        }
+        size += read as u64;
+    }
+}
+
+/// 出力が続いているうちに開けるなら、その拡張子。最後まで読まないと開けない形式なら None
+fn live_extension(path: &Path, file_type: Option<&str>) -> io::Result<Option<String>> {
+    if let Some(ext) = file_type {
+        let readable = TEXT_EXTENSIONS.contains(&ext) && ext != "json";
+        return Ok(readable.then(|| ext.to_string()));
+    }
     let mut head = Vec::new();
     fs::File::open(path)?
-        .take(MAX_JSON_SNIFF_BYTES)
+        .take(MAX_LIVE_SNIFF_BYTES)
         .read_to_end(&mut head)?;
+    if magic_extension(&head).is_some() {
+        return Ok(None);
+    }
+    let body = head.trim_ascii();
+    let is_document = matches!(body.first(), Some(b'{' | b'['))
+        && match serde_json::from_slice::<serde::de::IgnoredAny>(body) {
+            // 1 行の JSON は、JSON で書かれたログの 1 行目かもしれない
+            Ok(_) => body.contains(&b'\n'),
+            Err(e) => e.is_eof(),
+        };
+    Ok((!is_document).then(|| "log".to_string()))
+}
+
+fn magic_extension(head: &[u8]) -> Option<&'static str> {
     const MAGIC: &[(&[u8], &str)] = &[
         (b"%PDF", "pdf"),
         (b"PK\x03\x04", "xlsx"),
@@ -302,11 +470,27 @@ fn guess_extension(path: &Path, size: u64) -> io::Result<&'static str> {
         (b"\xff\xd8\xff", "jpg"),
         (b"GIF8", "gif"),
     ];
-    if let Some((_, ext)) = MAGIC.iter().find(|(magic, _)| head.starts_with(magic)) {
+    MAGIC
+        .iter()
+        .find(|(magic, _)| head.starts_with(magic))
+        .map(|(_, ext)| *ext)
+}
+
+/// 内容から拡張子を決める。CSV は普通の文章と区別しきれないので、--type で指定してもらう
+fn guess_extension(path: &Path, size: u64) -> io::Result<&'static str> {
+    let mut head = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_JSON_SNIFF_BYTES)
+        .read_to_end(&mut head)?;
+    if let Some(ext) = magic_extension(&head) {
         return Ok(ext);
     }
 
     let body = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&head);
+    // 端末の色が付いた出力は、色を再現できるログとして開く
+    if body.windows(2).any(|w| w == b"\x1b[") {
+        return Ok("log");
+    }
     let body = body.trim_ascii();
     if !matches!(body.first(), Some(b'{' | b'[')) {
         return Ok("txt");
@@ -457,7 +641,10 @@ mod tests {
     }
 
     fn save(base: &Path, input: &[u8], file_type: Option<&str>) -> Result<String, String> {
-        save_stdin(base, input, file_type).map(|r| r.path)
+        StdinCopy::start(base, io::Cursor::new(input.to_vec()))
+            .unwrap()
+            .wait(file_type, Duration::from_secs(10))
+            .map(|ready| ready.request.path)
     }
 
     #[test]
@@ -593,7 +780,10 @@ mod tests {
     fn saves_stdin_as_private_temporary_file() {
         use std::os::unix::fs::PermissionsExt;
         let base = temp_dir("private");
-        let request = save_stdin(&base, &b"a,b\n"[..], Some("csv")).unwrap();
+        let input = io::Cursor::new(b"a,b\n");
+        let ready = StdinCopy::start(&base, input).unwrap();
+        let ready = ready.wait(Some("csv"), Duration::from_secs(10)).unwrap();
+        let request = ready.request;
         assert!(request.temporary);
         assert!(request.path.ends_with(".csv"));
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
@@ -633,6 +823,7 @@ mod tests {
                 path: "/tmp/a.log".into(),
                 line: Some(120),
                 temporary: false,
+                live: false,
             },
             OpenRequest::file("/tmp/b.csv".into()),
         ];
@@ -656,5 +847,68 @@ mod tests {
         let exe = Path::new("/Applications/Folio.app/Contents/MacOS/tauri-app");
         assert_eq!(bundle_of(exe), Some(Path::new("/Applications/Folio.app")));
         assert_eq!(bundle_of(Path::new("/usr/local/bin/tauri-app")), None);
+    }
+
+    fn wait_for(mut done: impl FnMut() -> bool) {
+        let start = std::time::Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(10), "timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn opens_output_that_does_not_end_and_keeps_appending() {
+        let base = temp_dir("live");
+        let (mut writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+        writer.write_all(b"[vite] ready\n").unwrap();
+        let ready = StdinCopy::start(&base, reader)
+            .unwrap()
+            .wait(None, Duration::from_millis(50))
+            .unwrap();
+        let path = ready.request.path;
+        assert!(ready.request.live && ready.request.temporary && path.ends_with(".log"));
+        assert_eq!(fs::read(&path).unwrap(), b"[vite] ready\n");
+
+        writer.write_all(b"ERROR x\n").unwrap();
+        wait_for(|| fs::read(&path).unwrap() == b"[vite] ready\nERROR x\n");
+        writer.write_all(b"bye").unwrap();
+        drop(writer);
+        ready.rest.unwrap().finish().unwrap();
+        assert!(fs::read(&path).unwrap().ends_with(b"bye"));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn waits_for_the_end_of_formats_that_need_all_of_it() {
+        let base = temp_dir("live-wait");
+        let (mut writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+        writer.write_all(b"{\n\"a\":").unwrap();
+        let late = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            writer.write_all(b"1}").unwrap();
+        });
+        let ready = StdinCopy::start(&base, reader)
+            .unwrap()
+            .wait(None, Duration::from_millis(20))
+            .unwrap();
+        late.join().unwrap();
+        assert!(!ready.request.live && ready.request.path.ends_with(".json"));
+        fs::remove_dir_all(&base).unwrap();
+
+        let base = temp_dir("live-types");
+        let live = |content: &[u8], file_type: Option<&str>| {
+            let path = base.join("x");
+            fs::write(&path, content).unwrap();
+            live_extension(&path, file_type).unwrap()
+        };
+        assert_eq!(live(b"a,b\n1,2\n", Some("csv")), None);
+        assert_eq!(live(b"a", Some("txt")).as_deref(), Some("txt"));
+        assert_eq!(live(b"%PDF-1.7", None), None);
+        assert_eq!(live(b"[1,\n2", None), None);
+        assert_eq!(live(b"{\n\"a\":1}\n", None), None);
+        assert_eq!(live(b"{\"level\":30}\n", None).as_deref(), Some("log"));
+        assert_eq!(live(b"{\"a\":1}\n{\"a\"", None).as_deref(), Some("log"));
+        fs::remove_dir_all(base).unwrap();
     }
 }

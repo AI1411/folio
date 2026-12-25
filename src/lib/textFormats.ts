@@ -41,6 +41,9 @@ export function prettyJson(text: string): string | null {
 export type LogLevel = "error" | "warn" | "info" | "debug";
 
 const LEVEL_PATTERN = /\b(FATAL|CRIT(?:ICAL)?|ERROR|ERR|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/i;
+/** JSON で書かれたログのレベル。pino は数字 (30 が info) で書く */
+const JSON_LEVEL_PATTERN = /^\s*\{.*?"(?:level|severity|lvl)"\s*:\s*(?:"(\w+)"|(\d+))/;
+const PINO_LEVELS: Record<string, string> = { 10: "TRACE", 20: "DEBUG", 30: "INFO", 40: "WARN", 50: "ERROR", 60: "FATAL" };
 const TIMESTAMP_PATTERN = /^\s*\[?\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?/;
 
 export interface LogLine {
@@ -54,13 +57,14 @@ export interface LogLine {
 export function parseLogLine(line: string): LogLine {
   const timestamp = TIMESTAMP_PATTERN.exec(line)?.[0] ?? "";
   const rest = line.slice(timestamp.length);
-  const word = LEVEL_PATTERN.exec(rest)?.[1]?.toUpperCase();
+  const json = JSON_LEVEL_PATTERN.exec(rest);
+  const word = (json ? (json[1] ?? PINO_LEVELS[json[2]]) : LEVEL_PATTERN.exec(rest)?.[1])?.toUpperCase();
   let level: LogLevel | null = null;
   if (word) {
     if (/^(FATAL|CRIT|ERR)/.test(word)) level = "error";
     else if (word.startsWith("WARN")) level = "warn";
     else if (word === "INFO") level = "info";
-    else level = "debug";
+    else if (/^(DEBUG|TRACE)/.test(word)) level = "debug";
   }
   return { level, timestamp, rest };
 }
