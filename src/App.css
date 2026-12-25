@@ -294,6 +294,12 @@ body {
 ::highlight(folio-trace-current) {
   background-color: rgba(20, 184, 166, 0.75);
 }
+/* ⌘ を押しながら指した、本文の中のパスと URL */
+::highlight(folio-link) {
+  color: var(--accent);
+  text-decoration: underline;
+}
+[data-link-hover], [data-link-hover] * { cursor: pointer !important; }
 /* 選択中の背景色を残したまま重ねる */
 [data-folio-trace] {
   background-image: linear-gradient(rgba(20, 184, 166, 0.35), rgba(20, 184, 166, 0.35));

@@ -248,6 +248,7 @@ pub fn run() {
             dir_commands::is_directory,
             search_commands::list_search_files,
             search_commands::list_folder_files,
+            search_commands::find_mentioned_file,
             search_commands::search_file,
             search_commands::find_value,
             sql_commands::sql_tables,

@@ -329,8 +329,10 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     }
     // タブを戻したときやファイルを読み直したときに、読んでいた位置から引き戻さない
     const last = scrolledRef.current;
-    scrolledRef.current = { seq: jumpSeq, el, src: bodySrc };
-    if (last?.seq === jumpSeq && (last.el === el || last.src !== bodySrc)) return;
+    // 行き先 (jumpPlace) と同じく今の値を読む。描画したときの値だと、同じ移動で 2 度スクロールすることがある
+    const seq = useSearchStore.getState().jumpSeq;
+    scrolledRef.current = { seq, el, src: bodySrc };
+    if (last?.seq === seq && (last.el === el || last.src !== bodySrc)) return;
     target?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [
     isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, truncated, filePath, searchQuery, jumpSeq,

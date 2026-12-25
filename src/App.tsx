@@ -176,7 +176,8 @@ function App() {
   const [searchFocusSeq, setSearchFocusSeq] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
-  const [quickOpen, setQuickOpen] = useState(false);
+  /** 開いていれば、最初に入れておく文字 */
+  const [quickOpen, setQuickOpen] = useState<string | null>(null);
   const [reloadQueue, setReloadQueue] = useState<PendingReload[]>([]);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const sqlOpen = useSqlStore((state) => state.isOpen);
@@ -323,7 +324,7 @@ function App() {
     "cmd+shift+o": () => {
       void openFolderWithDialog(() => setSidebarOpen(true));
     },
-    "cmd+p": () => setQuickOpen((prev) => !prev),
+    "cmd+p": () => setQuickOpen((prev) => (prev === null ? "" : null)),
     // 設定
     "cmd+,": () => setSettingsOpen((prev) => !prev),
     // タブ操作
@@ -507,7 +508,7 @@ function App() {
         />
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
           {activeTabId ? (
-            <ViewerArea />
+            <ViewerArea onOpenPath={openAtLine} onChoosePath={setQuickOpen} />
           ) : (
             <EmptyState
               onOpenFolder={() => { void openFolderWithDialog(() => setSidebarOpen(true)); }}
@@ -535,10 +536,11 @@ function App() {
           onDismiss={() => finishReload(pendingReload.tabId)}
         />
       )}
-      {quickOpen && (
+      {quickOpen !== null && (
         <QuickOpen
           onOpen={(path, line) => { void openAtLine(path, line); }}
-          onClose={() => setQuickOpen(false)}
+          onClose={() => setQuickOpen(null)}
+          initialInput={quickOpen}
         />
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}

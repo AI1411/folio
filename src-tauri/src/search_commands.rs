@@ -8,7 +8,7 @@ use regex::Regex;
 use serde::Serialize;
 use std::fs;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
@@ -273,6 +273,94 @@ pub fn list_folder_files(root: String) -> Result<FolderFileList, String> {
     })
 }
 
+/// ログなどに書かれたパスの部品。`./` や、git の差分の `a/` のような飾りは呼び出し側で扱う
+fn path_parts(text: &str) -> Vec<&str> {
+    text.split(['/', '\\'])
+        .filter(|part| !matches!(*part, "" | "." | ".."))
+        .collect()
+}
+
+/// 書かれたとおりの場所にあるファイル。フォルダ、書いてあるファイルの場所とその上の階層の順に探す
+fn literal_path(text: &str, root: Option<&Path>, from: Option<&Path>) -> Option<PathBuf> {
+    let written = match text.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME")?).join(rest),
+        None => PathBuf::from(text),
+    };
+    if written.is_absolute() {
+        return written.is_file().then_some(written);
+    }
+    let bases = root.into_iter().chain(from?.parent()?.ancestors());
+    bases
+        .map(|base| base.join(&written))
+        .find(|path| path.is_file())
+}
+
+/// `.` と `..` を取り除く。別の書き方で開いたタブと、同じファイルだと分かるようにする
+fn tidy(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            _ => out.push(part),
+        }
+    }
+    out
+}
+
+/// ログやスタックトレースに書かれたパスが指すファイルを探す。
+/// 書かれたとおりの場所に無ければ (コンテナの中のパスなど)、フォルダの中から末尾が最も長く
+/// 一致するものを返す。同じだけ一致するものが複数あれば、すべて返す。
+#[tauri::command(async)]
+pub fn find_mentioned_file(
+    text: String,
+    root: Option<String>,
+    from: String,
+) -> Result<Vec<String>, String> {
+    catch_panic(move || {
+        let root = root.as_deref().map(Path::new);
+        let from = Path::new(&from);
+        // git の差分では、パスの頭に a/ か b/ が付く
+        let bare = text.strip_prefix("a/").or(text.strip_prefix("b/"));
+        for written in [Some(text.as_str()), bare].into_iter().flatten() {
+            if let Some(path) = literal_path(written, root, Some(from)) {
+                let path = tidy(&path);
+                return Ok(vec![path.to_string_lossy().into_owned()]);
+            }
+        }
+
+        let parts = path_parts(&text);
+        let (Some(root), Some(name)) = (root, parts.last()) else {
+            return Ok(Vec::new());
+        };
+        let mut best = 0;
+        let mut found = Vec::new();
+        walk_files(root, &mut |path, _| {
+            if path.file_name().and_then(|n| n.to_str()) != Some(name) {
+                return true;
+            }
+            let relative = relative_to(root, path);
+            let same = path_parts(&relative)
+                .iter()
+                .rev()
+                .zip(parts.iter().rev())
+                .take_while(|(a, b)| a == b)
+                .count();
+            if same > best {
+                best = same;
+                found.clear();
+            }
+            if same == best {
+                found.push(path.to_string_lossy().into_owned());
+            }
+            true
+        });
+        Ok(found)
+    })
+}
+
 fn search_regex(query: &str, use_regex: bool, case_sensitive: bool) -> Result<Regex, String> {
     build_search_regex(query, use_regex, case_sensitive)
         .map_err(|_| "正規表現が正しくありません".to_string())?
@@ -407,7 +495,6 @@ pub fn find_value(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn temp_dir() -> PathBuf {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -619,5 +706,36 @@ mod tests {
         assert_eq!(run(csv), [cell(Some(1), 0, "id"), cell(Some(2), 1, "memo")]);
         let log = write(&dir, "a.log", b"id=XORD-1042\nid=ORD-10420 id=ORD-1042,\n");
         assert_eq!(run(log), [HitPlace::Line { line: 1 }]);
+    }
+
+    #[test]
+    fn finds_files_mentioned_in_logs() {
+        let dir = temp_dir();
+        let root = dir.join("repo");
+        let main = write(&root, "app/src/main.rs", b"");
+        let other = write(&root, "lib/src/main.rs", b"");
+        let log = write(&root, "logs/a.log", b"");
+        let near = write(&root, "logs/near.txt", b"");
+        let find = |text: &str| {
+            let root = root.to_string_lossy().into_owned();
+            find_mentioned_file(text.into(), Some(root), log.clone()).unwrap()
+        };
+        // 書かれたとおりの場所
+        assert_eq!(find("app/src/main.rs"), std::slice::from_ref(&main));
+        assert_eq!(
+            find("./lib/../app/src/main.rs"),
+            std::slice::from_ref(&main)
+        );
+        assert_eq!(find(&main), std::slice::from_ref(&main));
+        assert_eq!(find("b/lib/src/main.rs"), std::slice::from_ref(&other));
+        assert_eq!(find("near.txt"), std::slice::from_ref(&near));
+        // コンテナの中などの別の場所は、末尾で探す
+        assert_eq!(find("/work/app/src/main.rs"), std::slice::from_ref(&main));
+        assert_eq!(find("src/main.rs"), [main, other]);
+        assert!(find("/work/none.rs").is_empty());
+        // フォルダを開いていなければ、書いてあるファイルの近くだけを探す
+        let alone = |text: &str| find_mentioned_file(text.into(), None, log.clone()).unwrap();
+        assert_eq!(alone("logs/near.txt"), [near]);
+        assert!(alone("src/main.rs").is_empty());
     }
 }

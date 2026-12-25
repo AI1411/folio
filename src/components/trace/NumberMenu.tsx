@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { copyText } from "../../lib/clipboard";
 import { pickPassage, type Passage } from "../../lib/passage";
+import { linkAtPoint, type PathLink } from "../../lib/pathLinks";
 import { pickNumberAt, pickSelectedNumber, type PickedNumber } from "../../lib/pickNumber";
 import { isTableTab } from "../../stores/sqlStore";
 import { useTabStore } from "../../stores/tabStore";
@@ -20,9 +21,11 @@ export function traceFrom(picked: PickedNumber | null): void {
   }
 }
 
+const linkLabel = ({ text }: PathLink) => (text.length > 48 ? `…${text.slice(-48)}` : text);
+
 /** 文書の中の数字や、選んだ文章を右クリックしたときのメニュー */
-export function useNumberMenu() {
-  const [menu, setMenu] = useState<{ x: number; y: number; picked: PickedNumber | null; passage: Passage | null; copy: string } | null>(null);
+export function useNumberMenu(openLink: (link: PathLink) => void) {
+  const [menu, setMenu] = useState<{ x: number; y: number; picked: PickedNumber | null; passage: Passage | null; link: PathLink | null; copy: string } | null>(null);
 
   const onContextMenu = (e: React.MouseEvent) => {
     if (e.defaultPrevented) return;
@@ -35,9 +38,10 @@ export function useNumberMenu() {
     const selected = window.getSelection()?.toString() ?? "";
     const picked = selected ? pickSelectedNumber() : pickNumberAt(e.clientX, e.clientY);
     const passage = pickPassage(tab);
-    if (!picked && !passage) return;
+    const link = selected ? null : linkAtPoint(e.target as Element, e.clientX, e.clientY);
+    if (!picked && !passage && !link) return;
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, picked, passage, copy: selected || picked?.text || "" });
+    setMenu({ x: e.clientX, y: e.clientY, picked, passage, link, copy: selected || link?.text || picked?.text || "" });
   };
 
   const numberMenu = menu && (
@@ -46,6 +50,9 @@ export function useNumberMenu() {
       y={menu.y}
       onClose={() => setMenu(null)}
       items={[
+        ...(menu.link
+          ? [{ label: `「${linkLabel(menu.link)}」を開く`, onClick: () => openLink(menu.link!) }]
+          : []),
         ...(menu.passage
           ? [{ label: "コメントを付ける", onClick: () => useCommentStore.getState().startDraft(menu.passage!) }]
           : []),
