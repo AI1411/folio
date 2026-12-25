@@ -88,9 +88,8 @@ export function pickPassage(tab: Tab | undefined): Passage | null {
     return { ...base, source: (isDirty && editContent) || null, place: previewPlace(preview, range) };
   }
   if (from.closest(".textLayer")) {
-    const page =
-      Number(from.closest("[data-page]")?.getAttribute("data-page")) ||
-      (usePdfStore.getState().tabs[tab.id]?.currentPage ?? 1);
+    const shown = from.closest("[data-pdf-page]")?.getAttribute("data-pdf-page");
+    const page = shown ? Number(shown) + 1 : (usePdfStore.getState().tabs[tab.id]?.currentPage ?? 1);
     // PDF には、「人」や「行」が見た目の同じ部首の文字 (U+2F08 など) になっているものがある
     const normal = quote.replace(/[\u2f00-\u2fd5]/g, (c) => c.normalize("NFKC"));
     return { ...base, quote: normal, place: { kind: "page", page } };

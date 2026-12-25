@@ -280,7 +280,6 @@ export function PdfCanvas({
   return (
     <div
       ref={containerRef}
-      data-page={pageIndex + 1}
       className="relative inline-block shadow-lg"
       style={{ backgroundColor: "#fff" }}
       onMouseUp={handleMouseUp}

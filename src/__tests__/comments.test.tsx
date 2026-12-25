@@ -88,7 +88,7 @@ describe("コメントを付ける箇所", () => {
   });
 
   it("PDF ではページになる", () => {
-    const view = viewOf(`<div data-page="3"><div class="textLayer"><span>⽉次</span></div></div>`);
+    const view = viewOf(`<div data-pdf-page="2"><div class="textLayer"><span>⽉次</span></div></div>`);
     const text = view.querySelector("span")!.firstChild!;
     select(text, 0, text, 2);
     expect(pickPassage(tab)).toMatchObject({ place: { kind: "page", page: 3 }, quote: "月次" });
