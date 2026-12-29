@@ -1,67 +1,69 @@
 # リリース手順
 
-Folio のリリースは「タグ push → GitHub Actions がビルドと Release 作成」で完結します。ローカル側の作業は go-task ラッパー（`Taskfile.yml`）経由で行うのが推奨です。
-
-## 前提
-
-初回のみ [go-task](https://taskfile.dev/) をインストール:
-
-```bash
-brew install go-task/tap/go-task
-```
+`main` にマージすると、CI が通ったあとに GitHub Actions が番号を決めて公開します。手元での作業は要りません。
 
 ## 全体フロー
 
 ```
-[ローカル]
-  1. changelog プレビュー     (何が含まれるか確認)
-  2. バージョン bump           (package.json / Cargo.toml / tauri.conf.json を更新、commit + tag)
-  3. origin へ push            (commit と tag を両方)
-
-[GitHub Actions: release.yml がタグ push で起動]
-  4. git-cliff で changelog 自動生成
-  5. tauri-action が macOS (aarch64) ビルド
-  6. GitHub Release を作成し .dmg / .app.tar.gz をアップロード
+PR を main にマージ
+  → CI（ci.yml）が main で通る
+  → release.yml が起動
+     1. 前回のタグからのコミットを見て、次の番号を決める（公開するものが無ければここで終わる）
+     2. バージョンを書き換えて、macOS (aarch64) 向けにビルドする
+     3. GitHub Release を下書きで作り、.dmg / .app.tar.gz / .sig / latest.json を載せる
+     4. ファイルが揃っていることを確かめて、タグを push し、公開する
+     5. バージョンを書き換えたコミットを main に入れる
 ```
 
-## ワンショット（推奨）
+ビルドが失敗したときは、タグも公開版も作られません。直したものをマージするか、Actions の画面で Release を「Re-run」してください。
+
+公開は 1 つずつ進みます。続けて何度もマージすると、待っている分は 1 つの公開にまとまることがあります。
+
+公開すると `main` に `chore: bump version to X.Y.Z` のコミットが増えます。手元の `main` は、次に作業する前に `git pull` してください。
+
+## 番号の決まり方
+
+squash マージのコミットの題名（PR のタイトル）で決まります。前回のタグからのコミットのうち、いちばん大きいものを使います。
+
+| 題名 | 上がる番号 | 例 |
+|---|---|---|
+| `feat!:` のように `!` が付く、または本文に `BREAKING CHANGE:` の行がある | major | 2.1.3 → 3.0.0 |
+| `feat:` | minor | 2.1.3 → 2.2.0 |
+| `fix:` / `perf:` / `revert:` / `Revert "…"` | patch | 2.1.3 → 2.1.4 |
+| 上のどれでもない（`docs:` / `ci:` / `chore:` / `refactor:` など） | 公開しない | |
+
+`package.json` の番号が最後のタグより大きいときは、手で決めた番号とみなして、そのまま使います。
+
+次の番号は手元でも確かめられます。
 
 ```bash
+node scripts/next-version.mjs "$(git describe --tags --abbrev=0)"
+task changelog       # 次のリリースに入る変更点
+```
+
+## 必要な secret
+
+アプリ内の更新に使う署名鍵を、リポジトリの Settings → Secrets and variables → Actions に置きます。無いとビルドが失敗し、公開されません。
+
+- `TAURI_SIGNING_PRIVATE_KEY`
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（鍵にパスワードを付けた場合）
+
+鍵は `src-tauri/tauri.conf.json` の `pubkey` と対になっている必要があります。対でない鍵で公開すると、使っている人のアプリが更新を受け付けません。
+
+## 手でリリースする
+
+番号を自分で決めたいときは、[go-task](https://taskfile.dev/)（`brew install go-task/tap/go-task`）で次を実行します。
+
+```bash
+git pull
 task release:patch   # 0.1.2 -> 0.1.3
 task release:minor   # 0.1.2 -> 0.2.0
 task release:major   # 0.1.2 -> 1.0.0
 ```
 
-内部的に `changelog` → `bump:<level>` → `push` を連続実行します。bump の出力（更新されるファイルと作成される tag 名）を見て問題なければそのまま push まで走ります。
+内部で `changelog` → `bump:<level>` → `push` を続けて実行します。タグが push されると `release.yml` が起動し、そのタグで公開します。タグの付いたコミットは、自動のほうでは公開済みとして飛ばされます。
 
-## 段階実行（慎重に進める場合）
-
-```bash
-task changelog       # 次のリリースに入る変更点をプレビュー
-task bump:patch      # バージョン更新 + commit + tag 作成（ローカルのみ、まだ push しない）
-task push            # commit と tag を origin に push（ここで CI 起動）
-```
-
-`bump:<level>` 後にローカルで最終確認したい場合はこちらのフロー。`task push` を実行するまで CI は起動しません。
-
-## CI が行うこと（release.yml）
-
-タグが push されると以下が自動で走ります:
-
-1. `actions/checkout` でリポジトリ全履歴を取得（`fetch-depth: 0`、タグ間の差分計算に必要）
-2. `orhun/git-cliff-action` が `cliff.toml` を使って前回タグ〜新タグのチェンジログを生成
-3. `tauri-apps/tauri-action` が macOS (aarch64) ビルドを実行し、
-4. GitHub Release を作成、Release body に以下を出力:
-   - 自動生成チェンジログ（新機能 / バグ修正 / パフォーマンス）
-   - インストール手順（DMG のダウンロード方法）
-5. `.dmg` と `.app.tar.gz` をリリースアセットとして添付
-
-## バージョン規則
-
-- `v0.1.x`: patch — バグ修正のみ
-- `v0.x.0`: minor — 新機能追加（後方互換あり）
-- `vx.0.0`: major — 破壊的変更あり
-- タグ名は必ず `v` プレフィックス付き（CI の `tags: 'v*'` マッチに必要）
+push の前に確かめたいときは、`task bump:patch` と `task push` を分けて実行してください。
 
 ## チェンジログに載る / 載らないコミット
 
@@ -110,9 +112,9 @@ git tag -d vX.Y.Z                   # ローカルも削除
 
 `.github/workflows/release.yml` の Actions ログを確認。よくある原因:
 
-- 署名 secret（`APPLE_CERTIFICATE` など）が設定されていない → 署名なしで build は継続する
+- `TAURI_SIGNING_PRIVATE_KEY` が無い → 「必要な secret」を参照
 - Rust コンパイルエラー → 先にローカルで `pnpm tauri build` が通るか確認
-- changelog が空 → 前回タグ以降に `feat:` / `fix:` コミットが無い（`chore:` 等は除外される）
+- 「Push tag」のあとで失敗した → タグはあるのに公開されていない。Release ページに残っている下書きを、手で公開する
 
 ### リリース body のチェンジログが変
 
@@ -129,7 +131,9 @@ pnpm dlx git-cliff --unreleased --config cliff.toml
 ## 関連ファイル
 
 - `Taskfile.yml` — ローカルの release ラッパー
-- `scripts/bump-version.mjs` — バージョンを 3 ファイルに同期、commit + tag
+- `scripts/version.mjs` — 番号の決め方と、4 ファイルのバージョンの書き換え
+- `scripts/release-prepare.sh` / `scripts/release-sync-main.sh` — 自動リリースの準備と、main への反映
+- `scripts/bump-version.mjs` — 手でリリースするときの検査、commit + tag
 - `cliff.toml` — git-cliff のコミット分類ルールとテンプレート
-- `.github/workflows/release.yml` — タグ push で起動する CI
+- `.github/workflows/release.yml` — main の CI の完了と、タグの push で起動する
 - `src-tauri/tauri.conf.json` — `bundle.icon` 参照の設定

@@ -82,17 +82,17 @@ tasks:
   bump:patch:
     desc: "patch バージョンを上げて commit + tag（例: 0.1.2 -> 0.1.3）"
     cmds:
-      - pnpm run version:bump -- patch
+      - pnpm run version:bump patch
 
   bump:minor:
     desc: "minor バージョンを上げて commit + tag（例: 0.1.2 -> 0.2.0）"
     cmds:
-      - pnpm run version:bump -- minor
+      - pnpm run version:bump minor
 
   bump:major:
     desc: "major バージョンを上げて commit + tag（例: 0.1.2 -> 1.0.0）"
     cmds:
-      - pnpm run version:bump -- major
+      - pnpm run version:bump major
 
   push:
     desc: commit と tag を origin に push してリリース CI を起動

@@ -1,20 +1,77 @@
 name: Release
 
+# main の CI が通ると、前回のタグからの変更を見て番号を決め、公開する。
+# 手で付けたタグ（task release:*）を push したときも、そのタグで公開する。
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   push:
     tags:
       - 'v*'
 
+# 公開は 1 つずつ。待っている間に次のマージが来たら、新しいほうにまとめる。
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref || 'main' }}
+  cancel-in-progress: false
+
 jobs:
+  # 公開するものがあるかだけを先に調べる。無ければ macOS のランナーを使わない。
+  plan:
+    name: Decide version
+    # event の確認は外せない。main という名前のブランチから来た、フォークの PR を除くため。
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Decide version
+        id: prepare
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./scripts/release-prepare.sh
+
+      # 鍵が無いと最後の署名で失敗する。macOS のランナーを待つ前に止める
+      - name: Check signing key
+        if: steps.prepare.outputs.version != ''
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::secret TAURI_SIGNING_PRIVATE_KEY がありません。docs/RELEASE.md の「必要な secret」を参照してください"
+            exit 1
+          fi
+
   build-macos:
     name: Build macOS (aarch64)
+    needs: plan
+    if: needs.plan.outputs.version != ''
     runs-on: macos-latest
     permissions:
       contents: write
+    env:
+      TAG: v${{ needs.plan.outputs.version }}
 
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
@@ -35,17 +92,37 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Bump version
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./scripts/release-prepare.sh
+          git rev-parse --verify "refs/tags/$TAG"
+
       - name: Generate changelog
         id: git-cliff
         run: |
           CHANGELOG=$(pnpm dlx git-cliff@latest --latest --config cliff.toml)
           {
             echo "content<<GITCLIFF_EOF"
-            echo "$CHANGELOG"
+            echo "${CHANGELOG:-内部の変更のみです。}"
             echo "GITCLIFF_EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Build and release
+      # 前回の実行が途中で失敗すると、同じ番号の下書きが残る
+      - name: Delete leftover draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft and .tag_name == env.TAG) | .id' |
+            while read -r id; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            done
+
+      - name: Build and upload to a draft release
+        id: tauri
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -56,10 +133,10 @@ jobs:
           #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD,
           #   APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Folio ${{ github.ref_name }}
+          tagName: ${{ env.TAG }}
+          releaseName: Folio ${{ env.TAG }}
           releaseBody: |
-            ## Folio ${{ github.ref_name }}
+            ## Folio ${{ env.TAG }}
 
             ${{ steps.git-cliff.outputs.content }}
 
@@ -71,6 +148,34 @@ jobs:
                xattr -cr /Applications/Folio.app
                ```
                これで quarantine フラグが外れて起動できます。
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           args: --target aarch64-apple-darwin
+
+      # latest.json が無いまま公開すると、使っている人のアプリ内の更新が止まる
+      - name: Check assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
+        run: |
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --jq '.[].name')
+          echo "$names"
+          for pattern in '\.dmg$' '\.app\.tar\.gz$' '\.app\.tar\.gz\.sig$' '^latest\.json$'; do
+            grep -qE "$pattern" <<< "$names" || { echo "::error::$pattern に合うファイルがありません"; exit 1; }
+          done
+
+      - name: Push tag
+        if: github.event_name != 'push'
+        run: git push origin "refs/tags/$TAG"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -F draft=false -f make_latest=true --jq .html_url
+
+      - name: Bring the version commit into main
+        if: github.event_name != 'push'
+        run: ./scripts/release-sync-main.sh "$TAG"
