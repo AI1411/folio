@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type React from "react";
-import { ContextMenu } from "../ContextMenu";
+import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import type { SelectedCell } from "../../stores/csvStore";
 import { showError, showInfo } from "../../stores/toastStore";
 import { copyText } from "../../lib/clipboard";
@@ -14,6 +14,8 @@ interface RowCopyMenuOptions {
   onSelect: (anchor: SelectedCell, focus: SelectedCell) => void;
   /** first 行目から last 行目まで (表示順、0 始まり、両端を含む) をコピー用の表にする */
   loadTable: (first: number, last: number) => CopyTable | Promise<CopyTable>;
+  /** 右クリックしたセルで絞り込む項目。まだ読み込んでいない行では空にする */
+  filterItems?: (row: number, col: number) => ContextMenuItem[];
 }
 
 /** 行を右クリックしたときに、選択中の行を別の形式でコピーするメニューを出す */
@@ -23,11 +25,12 @@ export function useRowCopyMenu({
   selectedFocus,
   onSelect,
   loadTable,
+  filterItems,
 }: RowCopyMenuOptions) {
-  const [menu, setMenu] = useState<{ x: number; y: number; first: number; last: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; first: number; last: number; filters: ContextMenuItem[] } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  const onRowContextMenu = (row: number, e: React.MouseEvent) => {
+  const onRowContextMenu = (row: number, e: React.MouseEvent, col?: number) => {
     let first = row;
     let last = row;
     if (selectedAnchor) {
@@ -41,7 +44,8 @@ export function useRowCopyMenu({
     }
     // コピーするのは行全体なので、選択の表示も行全体に広げる
     onSelect({ row: first, col: 0 }, { row: last, col: columnCount - 1 });
-    setMenu({ x: e.clientX, y: e.clientY, first, last });
+    const filters = col === undefined ? [] : (filterItems?.(row, col) ?? []);
+    setMenu({ x: e.clientX, y: e.clientY, first, last, filters });
   };
 
   const copy = async (first: number, last: number, format: RowFormat, label: string) => {
@@ -59,10 +63,14 @@ export function useRowCopyMenu({
     <ContextMenu
       x={menu.x}
       y={menu.y}
-      items={ROW_FORMATS.map(({ id, label }) => ({
-        label: `${(menu.last - menu.first + 1).toLocaleString()} 行を ${label}でコピー`,
-        onClick: () => void copy(menu.first, menu.last, id, label),
-      }))}
+      items={[
+        ...menu.filters,
+        ...(menu.filters.length > 0 ? [{ separator: true, label: "", onClick: () => {} }] : []),
+        ...ROW_FORMATS.map(({ id, label }) => ({
+          label: `${(menu.last - menu.first + 1).toLocaleString()} 行を ${label}でコピー`,
+          onClick: () => void copy(menu.first, menu.last, id, label),
+        })),
+      ]}
       onClose={closeMenu}
     />
   );

@@ -223,6 +223,7 @@ export function SourceEditor({
       )}
       <textarea
         ref={textRef}
+        data-place-scroll
         value={content}
         onChange={(e) => onChange(e.target.value)}
         onScroll={(e) => {

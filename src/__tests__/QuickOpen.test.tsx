@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
+import { SHORTCUT_COMMANDS } from "../lib/appCommands";
 import { QuickOpen } from "../components/QuickOpen";
 import { useRecentFilesStore, useTabStore } from "../stores";
 import { useFolderStore } from "../stores/folderStore";
@@ -25,7 +26,7 @@ describe("QuickOpen", () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
     invoke.mockReset();
-    invoke.mockResolvedValue({ files: ["src/main.rs", "src/lib.rs", "a.csv"], truncated: false });
+    invoke.mockResolvedValue({ files: ["src/main.rs", "src/lib.rs", "a.csv", "b.pdf"], truncated: false });
     useFolderStore.setState({ root: "/r" });
     useRecentFilesStore.setState({ recentFiles: [recent("/r/src/lib.rs"), recent("/else/memo.md")] });
     useTabStore.setState({ tabs: [], activeTabId: null });
@@ -47,7 +48,7 @@ describe("QuickOpen", () => {
       activeTabId: "t",
     });
     await show();
-    expect(options()).toEqual(["/else/memo.md", "/r/src/main.rs", "/r/a.csv"]);
+    expect(options()).toEqual(["/else/memo.md", "/r/src/main.rs", "/r/a.csv", "/r/b.pdf"]);
   });
 
   it(":行番号 だけなら、表示中のファイルの行へ移動する", async () => {
@@ -102,10 +103,38 @@ describe("QuickOpen", () => {
 
   it("行を指定できない形式では、行番号を使わないことを示す", async () => {
     const { onOpen } = await show();
-    type("a.csv:3");
-    expect(screen.getByRole("option")).toHaveTextContent("行の指定はテキストと Markdown だけ");
+    type("b.pdf:3");
+    expect(screen.getByRole("option")).toHaveTextContent("この形式は行を指定できません");
     fireEvent.keyDown(input(), { key: "Enter" });
-    expect(onOpen).toHaveBeenCalledWith("/r/a.csv", null);
+    expect(onOpen).toHaveBeenCalledWith("/r/b.pdf", null);
+  });
+
+  it("表も行番号で開ける", async () => {
+    const { onOpen } = await show();
+    type("a.csv:120");
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onOpen).toHaveBeenCalledWith("/r/a.csv", 119);
+  });
+
+  it("> で始めると機能を探し、閉じて選択を戻してから呼び出す", async () => {
+    const text = document.createElement("p");
+    text.textContent = "売上は 1,284 万円";
+    document.body.append(text);
+    window.getSelection()!.selectAllChildren(text);
+    const onRun = vi.fn();
+    const props = { onOpen: vi.fn(), onClose: vi.fn(), onRun, commands: SHORTCUT_COMMANDS };
+    const view = render(<QuickOpen {...props} />);
+    await act(async () => {});
+    type("＞差分");
+    expect(screen.getByRole("option")).toHaveTextContent("前回のコミットとの差分⇧⌘D");
+    window.getSelection()!.removeAllRanges(); // 入力欄に打つと、本文の選択は消える
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ combo: "cmd+shift+d" }));
+    expect(props.onClose).toHaveBeenCalled();
+    expect(props.onOpen).not.toHaveBeenCalled();
+    view.unmount();
+    expect(window.getSelection()!.toString()).toBe("売上は 1,284 万円");
+    text.remove();
   });
 
   it("フォルダを開いていなければ、最近開いたファイルから探す", async () => {

@@ -26,6 +26,8 @@ interface XlsxTabState {
   scroll: ScrollPosition | null;
   selectedAnchor: XlsxSelectedCell | null;
   selectedFocus: XlsxSelectedCell | null;
+  /** 表示してほしいシート。ビューアが切り替えたら null に戻す */
+  wantedSheet: string | null;
 }
 
 interface XlsxStore {
@@ -39,6 +41,7 @@ interface XlsxStore {
   setSort: (tabId: string, sort: XlsxSortState | null) => void;
   setFilters: (tabId: string, filters: FilterCondition[]) => void;
   clearFilters: (tabId: string) => void;
+  wantSheet: (tabId: string, sheet: string | null) => void;
   keepScroll: (tabId: string, scroll: ScrollPosition) => void;
   setSelection: (
     tabId: string,
@@ -60,6 +63,7 @@ const defaultTabState = (): XlsxTabState => ({
   scroll: null,
   selectedAnchor: null,
   selectedFocus: null,
+  wantedSheet: null,
 });
 
 export const useXlsxStore = create<XlsxStore>((set) => ({
@@ -121,6 +125,9 @@ export const useXlsxStore = create<XlsxStore>((set) => ({
         },
       };
     }),
+
+  wantSheet: (tabId, wantedSheet) =>
+    set((state) => (state.tabs[tabId] ? { tabs: { ...state.tabs, [tabId]: { ...state.tabs[tabId], wantedSheet } } } : {})),
 
   setLoading: (tabId, isLoading) =>
     set((state) => ({

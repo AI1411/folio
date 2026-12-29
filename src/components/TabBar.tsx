@@ -3,7 +3,9 @@ import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { Tab } from "./Tab";
 import { confirmCloseDirtyTabs, confirmUnsaved } from "../lib/confirmUnsaved";
 import { duplicateTabFolders } from "../lib/tabLabels";
+import { pathMenuItems } from "../lib/pathMenu";
 import { useTabStore } from "../stores";
+import { useFolderStore } from "../stores/folderStore";
 
 async function closeTabSafely(tabId: string, removeTab: (id: string) => void) {
   const tab = useTabStore.getState().tabs.find((t) => t.id === tabId);
@@ -171,12 +173,13 @@ export function TabBar({ onNewTab }: TabBarProps) {
 
 function buildContextMenuItems(
   tabId: string,
-  tabs: Array<{ id: string }>,
+  tabs: Array<{ id: string; filePath: string }>,
   removeTab: (id: string) => void,
   closeOtherTabs: (id: string) => void,
   closeTabsToRight: (id: string) => void
 ): ContextMenuItem[] {
   const tabIndex = tabs.findIndex((t) => t.id === tabId);
+  const path = tabs[tabIndex]?.filePath;
   const hasOthers = tabs.length > 1;
   const hasRight = tabIndex < tabs.length - 1;
 
@@ -202,5 +205,11 @@ function buildContextMenuItems(
       },
       disabled: !hasRight,
     },
+    ...(path
+      ? [
+          { separator: true, label: "", onClick: () => {} },
+          ...pathMenuItems(path, useFolderStore.getState().root),
+        ]
+      : []),
   ];
 }

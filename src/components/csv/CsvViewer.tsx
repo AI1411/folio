@@ -4,6 +4,7 @@ import { useCsvStore } from "../../stores/csvStore";
 import { useReadMarksStore } from "../../stores/readMarksStore";
 import { useSearchStore } from "../../stores/searchStore";
 import { showError, showInfo, showWarning } from "../../stores/toastStore";
+import { cellFilterItems, putFilter } from "../../lib/cellFilter";
 import { csvDelimiter } from "../../lib/csvDelimiter";
 import { csvCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
@@ -288,14 +289,9 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
         ...cond,
         column_index: colIdx >= 0 ? colIdx : undefined,
       };
-      const newFilters = tab.filters
-        .filter((f) =>
-          withIndex.column_index != null
-            ? f.column_index !== withIndex.column_index
-            : f.column !== withIndex.column
-        )
-        .concat(withIndex);
-      await applyFiltersWithOptionalSort(newFilters);
+      // 絞り込みの欄には、その列の最初の条件が出ている。同じ列のほかの条件は残す
+      const edited = tab.filters.find((f) => f.column_index === withIndex.column_index) ?? null;
+      await applyFiltersWithOptionalSort(putFilter(tab.filters, withIndex, edited));
     },
     [tabId, filterColIndex, applyFiltersWithOptionalSort]
   );
@@ -443,6 +439,16 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
       const rows = await loadRows(first, last);
       const fileName = filePath.split(/[\\/]/).pop() ?? "";
       return csvCopyTable(tabState?.data?.headers ?? [], rows, fileName.replace(/\.[^.]+$/, ""));
+    },
+    filterItems: (row, col) => {
+      const value = displayRows[row]?.[col];
+      if (!tabState?.data || value === undefined) return [];
+      const cell = { column: tabState.data.headers[col], columnIndex: col, value };
+      return cellFilterItems(cell, tabState.filters, (next) => {
+        // 行の並びが変わるので、選択を残すと別の行を指してしまう
+        useCsvStore.getState().setSelection(tabId, null, null);
+        void applyFiltersWithOptionalSort(next);
+      });
     },
   });
 
@@ -593,7 +599,11 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
   // 同じ値を追って移ってきたら、そのセルを選んで見える位置へ動かす。
   // まだ読み込んでいない行でも、選ぶと全行が読み込まれる
   const traceSeq = useTraceStore((s) => s.jumpSeq);
-  const readyForTrace = Boolean(tabState?.data) && !tabState?.isLoading && !tabState?.isSorting && !tabState?.isFiltering;
+  const readyForTrace =
+    Boolean(tabState?.data) && !tabState?.isLoading && !tabState?.isSorting && !tabState?.isFiltering &&
+    // 引き継いだ並べ替えと絞り込みを適用し直すまでは、行の位置が決まらない
+    (!tabState?.sort || tabState.sortedRows !== null) &&
+    (!tabState?.filters.length || tabState.filteredRows !== null);
   useEffect(() => {
     const trace = useTraceStore.getState();
     if (!isActive || !readyForTrace || !trace.jumping) return;
@@ -615,6 +625,28 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
     useCsvStore.getState().setSelection(tabId, cell, cell);
     scrollToRowRef.current?.(row, place.col);
   }, [isActive, readyForTrace, traceSeq, tabId]);
+
+  // 行番号の指定 (data.csv:120)。番号は、左端に出ている行番号で数える
+  useEffect(() => {
+    if (!isActive || !readyForTrace) return;
+    const place = jumpPlace(filePath, "line");
+    if (!place) return;
+    // 残しておくと、読み直すたびにこの行へ引き戻してしまう
+    useSearchStore.setState({ jump: null });
+    const tab = useCsvStore.getState().tabs[tabId];
+    const total = tab.data!.meta.total_rows;
+    if (total === 0) return;
+    if (place.line >= total) showInfo(`このファイルは ${total.toLocaleString()} 行までです`);
+    const target = Math.min(place.line, total - 1);
+    const sourceRows = tab.sortedRows ? tab.sortedSourceRows : tab.filteredRows ? tab.filteredSourceRows : null;
+    const row = sourceRows ? sourceRows.indexOf(target) : target;
+    if (row < 0) {
+      showInfo("絞り込みで隠れている行です。絞り込みを解除すると表示できます");
+      return;
+    }
+    useCsvStore.getState().setSelection(tabId, { row, col: 0 }, { row, col: tab.data!.headers.length - 1 });
+    scrollToRowRef.current?.(row);
+  }, [isActive, readyForTrace, jumpSeq, tabId, filePath]);
 
   const cellMatchSet = useMemo(() => {
     const set = new Set<string>();

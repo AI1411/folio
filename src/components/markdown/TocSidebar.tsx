@@ -1,3 +1,4 @@
+import { rememberPlace } from "../../lib/placeHistory";
 import type { TocItem } from "../../types";
 
 interface TocSidebarProps {
@@ -11,7 +12,9 @@ export function TocSidebar({ toc, activeAnchor, containerRef }: TocSidebarProps)
 
   function scrollTo(anchor: string) {
     const el = containerRef.current?.querySelector(`#${CSS.escape(anchor)}`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!el) return;
+    rememberPlace();
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   return (

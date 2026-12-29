@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef, useState } from "react";
+import { useEffect, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { usePdfStore } from "../../stores/pdfStore";
@@ -6,6 +6,7 @@ import { useSearchStore } from "../../stores/searchStore";
 import { showError, showInfo, showWarning } from "../../stores/toastStore";
 import { extractPdfInfo, loadPdfDocument } from "../../lib/pdfLib";
 import { findPdfMatches, clearPdfTextCache } from "../../lib/pdfTextIndex";
+import { rememberPlace } from "../../lib/placeHistory";
 import { jumpPlace } from "../../lib/searchJump";
 import { PdfCanvas } from "./PdfCanvas";
 import { ThumbnailSidebar } from "./ThumbnailSidebar";
@@ -16,6 +17,10 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4.0;
 const ZOOM_STEP = 0.25;
+/** ↑↓ キー 1 回で動かす量 (px) */
+const LINE_SCROLL = 60;
+/** PageDown やスペースキーで動かす量。前の続きが分かるよう、少し重ねる */
+const PAGE_SCROLL_RATIO = 0.9;
 
 function parseAnnotations(json: string): Annotation[] {
   const parsed: unknown = JSON.parse(json);
@@ -35,10 +40,39 @@ interface PdfViewerProps {
   isActive?: boolean;
 }
 
+/** 倍率を変える前に画面の中央にあった場所 */
+interface ZoomAnchor {
+  page: string;
+  /** ページの幅と高さに対する割合 */
+  x: number;
+  y: number;
+}
+
+function centerOf(container: HTMLElement): { x: number; y: number } {
+  const box = container.getBoundingClientRect();
+  return { x: box.left + container.clientWidth / 2, y: box.top + container.clientHeight / 2 };
+}
+
+function anchorOf(container: HTMLElement): ZoomAnchor | null {
+  const center = centerOf(container);
+  for (const el of container.querySelectorAll<HTMLElement>("[data-pdf-page]")) {
+    const box = el.getBoundingClientRect();
+    if (box.bottom < center.y || box.height === 0) continue;
+    return {
+      page: el.dataset.pdfPage!,
+      x: (center.x - box.left) / box.width,
+      y: (center.y - box.top) / box.height,
+    };
+  }
+  return null;
+}
+
 // LazyPdfCanvas: only renders when scrolled into view (for continuous mode)
 interface LazyPdfCanvasProps {
   pdfDocument: PDFDocumentProxy;
   pageIndex: number;
+  /** 画面に入るのを待たずに描画する (1 ページずつの表示) */
+  eager?: boolean;
   scale: number;
   rotation: number;
   annotations: Annotation[];
@@ -52,6 +86,7 @@ interface LazyPdfCanvasProps {
 function LazyPdfCanvas({
   pdfDocument,
   pageIndex,
+  eager = false,
   scale,
   rotation,
   annotations,
@@ -62,8 +97,9 @@ function LazyPdfCanvas({
   onAnnotationSelect,
 }: LazyPdfCanvasProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [placeholderSize, setPlaceholderSize] = useState<{
+  const [isVisible, setIsVisible] = useState(eager);
+  // 倍率 1.0 での大きさ。枠の大きさが倍率と同時に変わるので、見ている場所を保てる
+  const [baseSize, setBaseSize] = useState<{
     width: number;
     height: number;
   } | null>(null);
@@ -73,17 +109,17 @@ function LazyPdfCanvas({
     let cancelled = false;
     pdfDocument.getPage(pageIndex + 1).then((page) => {
       if (cancelled) return;
-      const viewport = page.getViewport({ scale, rotation });
-      setPlaceholderSize({ width: viewport.width, height: viewport.height });
+      const viewport = page.getViewport({ scale: 1, rotation });
+      setBaseSize({ width: viewport.width, height: viewport.height });
     });
     return () => {
       cancelled = true;
     };
-  }, [pdfDocument, pageIndex, scale, rotation]);
+  }, [pdfDocument, pageIndex, rotation]);
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || eager) return;
     const observer = new IntersectionObserver(
       (entries) => {
         setIsVisible(entries[0].isIntersecting);
@@ -92,15 +128,16 @@ function LazyPdfCanvas({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [eager]);
 
   return (
     <div
       ref={ref}
-      style={{
-        minWidth: placeholderSize?.width ?? 400,
-        minHeight: placeholderSize?.height ?? 400,
-      }}
+      style={
+        baseSize
+          ? { width: baseSize.width * scale, height: baseSize.height * scale }
+          : { minWidth: 400, minHeight: 400 }
+      }
     >
       {isVisible && (
         <PdfCanvas
@@ -267,7 +304,7 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
     function handleKey(e: KeyboardEvent) {
       const store = usePdfStore.getState();
       const tab = store.tabs[tabId];
-      if (!tab?.pdfInfo) return;
+      if (!tab?.pdfInfo || e.defaultPrevented) return;
 
       // 入力要素にフォーカスがあるときは矢印キーを無視
       const active = document.activeElement;
@@ -279,24 +316,108 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
         return;
       }
 
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        if (tab.currentPage < tab.pdfInfo.page_count) {
-          store.setCurrentPage(tabId, tab.currentPage + 1);
+      const container = containerRef.current;
+      const last = tab.pdfInfo.page_count;
+      const single = tab.displayMode === "single";
+      const goTo = (page: number) => {
+        if (page >= 1 && page <= last) store.setCurrentPage(tabId, page);
+      };
+      const goToEnd = (end: "first" | "last") => {
+        rememberPlace();
+        if (single) goTo(end === "first" ? 1 : last);
+        else container?.scrollTo({ top: end === "first" ? 0 : container.scrollHeight });
+      };
+      /** 上下に動かす。1 ページずつの表示では、端まで来ていたら隣のページへ移る */
+      const scroll = (distance: number, smooth: boolean) => {
+        if (!container) return;
+        const rest =
+          distance > 0
+            ? container.scrollHeight - container.clientHeight - container.scrollTop
+            : container.scrollTop;
+        if (!single || rest > 1) {
+          container.scrollBy({ top: distance, behavior: smooth ? "smooth" : "auto" });
+          return;
         }
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        if (tab.currentPage > 1) {
-          store.setCurrentPage(tabId, tab.currentPage - 1);
-        }
-      } else if (e.key === "Escape") {
-        store.setAnnotationMode(tabId, "none");
-        store.setSelectedAnnotationId(tabId, null);
+        // 押し続けてページの端に着いたときは、いったん止まる
+        const next = tab.currentPage + Math.sign(distance);
+        if (e.repeat || next < 1 || next > last) return;
+        goTo(next);
+        requestAnimationFrame(() => container.scrollTo({ top: distance > 0 ? 0 : container.scrollHeight }));
+      };
+      const screen = (container?.clientHeight ?? 0) * PAGE_SCROLL_RATIO;
+
+      const combined = e.metaKey || e.ctrlKey || e.altKey;
+      const key = e.metaKey && !e.ctrlKey && !e.altKey ? `cmd+${e.key}` : e.key;
+      if (combined && key === e.key) return;
+      switch (key) {
+        case "ArrowDown":
+          scroll(LINE_SCROLL, false);
+          break;
+        case "ArrowUp":
+          scroll(-LINE_SCROLL, false);
+          break;
+        case " ":
+          // ボタンにフォーカスがあれば、そのボタンを押す操作になる
+          if (active instanceof HTMLButtonElement) return;
+          scroll(e.shiftKey ? -screen : screen, true);
+          break;
+        case "PageDown":
+          scroll(screen, true);
+          break;
+        case "PageUp":
+          scroll(-screen, true);
+          break;
+        case "ArrowRight":
+          goTo(tab.currentPage + 1);
+          break;
+        case "ArrowLeft":
+          goTo(tab.currentPage - 1);
+          break;
+        case "Home":
+        case "cmd+ArrowUp":
+          goToEnd("first");
+          break;
+        case "End":
+        case "cmd+ArrowDown":
+          goToEnd("last");
+          break;
+        case "Escape":
+          store.setAnnotationMode(tabId, "none");
+          store.setSelectedAnnotationId(tabId, null);
+          return;
+        default:
+          return;
       }
+      e.preventDefault();
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [isActive, tabId]);
+
+  // ── 倍率を変えても、画面の中央にあった場所を動かさない ─────────────────────
+  const zoomAnchorRef = useRef<ZoomAnchor | null>(null);
+  useEffect(
+    () =>
+      // 描き直す前に届くので、変える前の位置を測れる
+      usePdfStore.subscribe((s, prev) => {
+        const container = containerRef.current;
+        if (container && s.tabs[tabId] && prev.tabs[tabId] && s.tabs[tabId].zoom !== prev.tabs[tabId].zoom) {
+          zoomAnchorRef.current ??= anchorOf(container);
+        }
+      }),
+    [tabId]
+  );
+  useLayoutEffect(() => {
+    const anchor = zoomAnchorRef.current;
+    zoomAnchorRef.current = null;
+    const container = containerRef.current;
+    const page = anchor && container?.querySelector(`[data-pdf-page="${anchor.page}"]`);
+    if (!page || !container) return;
+    const center = centerOf(container);
+    const box = page.getBoundingClientRect();
+    container.scrollTop += box.top + box.height * anchor.y - center.y;
+    container.scrollLeft += box.left + box.width * anchor.x - center.x;
+  }, [tabState?.zoom]);
 
   // ── 連続表示: currentPage ↔ スクロール位置の同期 ─────────────────────────
   const scrollingToPageRef = useRef(false);
@@ -462,9 +583,18 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
       const tab = usePdfStore.getState().tabs[tabId];
       if (!tab?.pdfInfo) return;
       const n = parseInt(value, 10);
-      if (!isNaN(n) && n >= 1 && n <= tab.pdfInfo.page_count) {
+      if (!isNaN(n) && n >= 1 && n <= tab.pdfInfo.page_count && n !== tab.currentPage) {
+        rememberPlace();
         usePdfStore.getState().setCurrentPage(tabId, n);
       }
+    },
+    [tabId]
+  );
+
+  const selectPage = useCallback(
+    (page: number) => {
+      rememberPlace();
+      usePdfStore.getState().setCurrentPage(tabId, page);
     },
     [tabId]
   );
@@ -568,7 +698,6 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
     sidebarMode,
     annotationMode,
     selectedAnnotationId,
-    highlightColor,
     annotations,
   } = tabState;
   const pageCount = pdfInfo.page_count;
@@ -811,33 +940,34 @@ export function PdfViewer({ tabId, filePath, isActive = true }: PdfViewerProps) 
             <OutlineSidebar
               outlines={pdfInfo.outlines}
               currentPage={currentPage}
-              onPageSelect={(p) => usePdfStore.getState().setCurrentPage(tabId, p)}
+              onPageSelect={selectPage}
             />
           ) : (
             <ThumbnailSidebar
               pdfDocument={pdfDocument}
               pageCount={pageCount}
               currentPage={currentPage}
-              onPageSelect={(p) => usePdfStore.getState().setCurrentPage(tabId, p)}
+              onPageSelect={selectPage}
             />
           )
         )}
         <div
           ref={containerRef}
+          data-place-scroll
           className="flex-1 min-w-0 overflow-auto flex"
           style={{ backgroundColor: "var(--viewer-bg, #525659)", padding: 24 }}
         >
           {displayMode === "single" ? (
             // 中央寄せは余白で行う。justify-center だと、はみ出したページの左端までスクロールできない
             <div data-pdf-page={currentPage - 1} className="mx-auto">
-              <PdfCanvas
+              <LazyPdfCanvas
+                eager
                 pdfDocument={pdfDocument}
                 pageIndex={currentPage - 1}
                 scale={zoom * 1.5}
                 rotation={rotation}
                 annotations={annotations[currentPage - 1] ?? []}
                 annotationMode={annotationMode}
-                highlightColor={highlightColor}
                 selectedAnnotationId={selectedAnnotationId}
                 onAnnotationCreate={handleAnnotationCreate}
                 onAnnotationDelete={handleAnnotationDelete}

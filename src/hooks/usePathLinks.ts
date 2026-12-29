@@ -4,7 +4,7 @@ import { findMentionedFile } from "../lib/dirCommands";
 import { errorMessage } from "../lib/errorUtils";
 import { hasCommandKey } from "../lib/keyboard";
 import { linkRangeAtPoint, type PathLink } from "../lib/pathLinks";
-import { supportsLine } from "../lib/quickOpen";
+import { canGoToLine } from "../lib/quickOpen";
 import { useFolderStore } from "../stores/folderStore";
 import { useTabStore } from "../stores/tabStore";
 import { showError, showInfo } from "../stores/toastStore";
@@ -43,7 +43,7 @@ export function usePathLinks(
       findMentionedFile(target.path, root, from)
         .then((found) => {
           if (found.length === 1) {
-            void onOpen?.(found[0], supportsLine(found[0]) ? target.line : null);
+            void onOpen?.(found[0], canGoToLine(found[0]) ? target.line : null);
           } else if (found.length > 1) {
             const name = target.path.split(/[/\\]/).pop()!;
             onChoose?.(target.line === null ? name : `${name}:${target.line + 1}`);

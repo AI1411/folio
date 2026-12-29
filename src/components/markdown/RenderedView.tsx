@@ -9,6 +9,7 @@ import { useSearchStore } from "../../stores/searchStore";
 import { useTabStore, useRecentFilesStore, showError } from "../../stores";
 import type { RecentFile } from "../../stores";
 import { buildRegex, highlightTextNodes, clearSearchMarks, applyMarkStyles } from "../../lib/searchHighlight";
+import { rememberPlace } from "../../lib/placeHistory";
 import { findMarkForLine, jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { markOfRow, positionsOfRows } from "../../lib/readMarks";
 import { adoptLineMarkers, blocksByLine, isLineOnScreen } from "../../lib/unreadBlocks";
@@ -294,7 +295,9 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
         const el = container.querySelector<HTMLElement>(
           `#${CSS.escape(decodeUrlPart(classified.value))}`
         );
-        el?.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!el) return;
+        rememberPlace();
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
 
@@ -385,6 +388,7 @@ export function RenderedView({ html, filePath, source = "", isActive = true, con
   return (
     <div
       ref={containerRef}
+      data-place-scroll
       className="flex-1 overflow-y-auto"
       style={{ backgroundColor: "var(--viewer-bg)" }}
       onScroll={() => onScroll?.()}

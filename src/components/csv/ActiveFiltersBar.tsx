@@ -1,8 +1,12 @@
 import { exportCsv } from "../../lib/exportCsv";
+import { needsValue } from "../../lib/cellFilter";
 import type { FilterCondition } from "../../types";
 
 const FILTER_TYPE_LABELS: Record<FilterCondition["filter_type"], string> = {
   exact: "=",
+  not_equal: "≠",
+  empty: "空欄",
+  not_empty: "空欄以外",
   contains: "含む",
   starts_with: "前方",
   regex: "正規表現",
@@ -55,9 +59,9 @@ export function ActiveFiltersBar({
       <span className="text-xs flex-shrink-0" style={{ color: "var(--text-secondary)" }}>
         フィルタ:
       </span>
-      {filters.map((f) => (
+      {filters.map((f, i) => (
         <div
-          key={f.column_index ?? f.column}
+          key={i}
           className="flex items-center gap-1 text-xs rounded px-2 py-0.5"
           style={{
             border: "1px solid var(--accent)",
@@ -67,7 +71,8 @@ export function ActiveFiltersBar({
           }}
         >
           <span className="max-w-32 truncate">
-            {f.column} <span style={{ opacity: 0.7 }}>{FILTER_TYPE_LABELS[f.filter_type]}</span> &quot;{f.value}&quot;
+            {f.column} <span style={{ opacity: 0.7 }}>{FILTER_TYPE_LABELS[f.filter_type]}</span>
+            {needsValue(f.filter_type) && <> &quot;{f.value}&quot;</>}
           </span>
           <button
             className="ml-0.5 hover:opacity-60"

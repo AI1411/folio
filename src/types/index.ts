@@ -56,6 +56,9 @@ export interface FilterCondition {
   column_index?: number;
   filter_type:
     | "exact"
+    | "not_equal"
+    | "empty"
+    | "not_empty"
     | "contains"
     | "starts_with"
     | "regex"
@@ -279,6 +282,8 @@ export interface DirEntry {
 export interface DirListing {
   entries: DirEntry[];
   truncated: boolean;
+  /** 読む直前の更新日時。分からなければ null */
+  modified: number | null;
 }
 
 // ─── フォルダ内検索 (Rust の search_commands.rs に対応) ─────────────────────────

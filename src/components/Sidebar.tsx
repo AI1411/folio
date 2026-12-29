@@ -1,9 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { pathMenuItems } from "../lib/pathMenu";
+import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { useFolderStore, visibleRows } from "../stores/folderStore";
 import { useTabStore } from "../stores/tabStore";
 import { SIDEBAR_MAX, SIDEBAR_MIN, useSettingsStore } from "../stores/settingsStore";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { FolderSearchPanel, type OpenHit } from "./FolderSearchPanel";
+
+/** フォルダの中身が変わっていないかを確かめる間隔 (ミリ秒) */
+const REFRESH_MS = 1500;
 
 export type SidebarMode = "files" | "search";
 
@@ -40,6 +45,24 @@ export function Sidebar({
   const setSidebarWidth = useSettingsStore((s) => s.setSidebarWidth);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
+
+  const [menu, setMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
+
+  // ほかのアプリで増えたり消えたりしたファイルを、一覧に反映する
+  const showsFiles = isOpen && mode === "files" && root !== null;
+  useEffect(() => {
+    if (!showsFiles) return;
+    const refresh = () => {
+      if (!document.hidden) void useFolderStore.getState().refresh();
+    };
+    refresh();
+    const timer = setInterval(refresh, REFRESH_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [showsFiles]);
 
   const rows = useMemo(() => visibleRows(root, listings, expanded), [root, listings, expanded]);
 
@@ -167,6 +190,11 @@ export function Sidebar({
                 aria-selected={isActive}
                 aria-expanded={entry.is_dir ? isOpen : undefined}
                 onClick={() => activate(i)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setFocused(entry.path);
+                  setMenu({ x: e.clientX, y: e.clientY, items: pathMenuItems(entry.path, root) });
+                }}
                 title={entry.name}
                 className="flex items-center gap-1.5 h-6 pr-2 cursor-default select-none"
                 style={{
@@ -196,6 +224,7 @@ export function Sidebar({
           <div className="px-3 py-2 text-xs" style={{ color: "var(--accent)" }}>項目が多いため、先頭だけを表示しています</div>
         )}
       </div>}
+      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </aside>
   );
 }
