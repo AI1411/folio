@@ -15,6 +15,7 @@ import { useTableMarks } from "../../hooks/useTableMarks";
 import { hashUnit } from "../../lib/readMarks";
 import { showError, showInfo } from "../../stores/toastStore";
 import { buildRegex } from "../../lib/searchHighlight";
+import { cellFilterItems, putFilter } from "../../lib/cellFilter";
 import { columnLetter } from "../../lib/columnLetter";
 import { xlsxCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
@@ -47,6 +48,9 @@ interface XlsxViewerProps {
 function matchesFilter(value: string, cond: FilterCondition): boolean {
   switch (cond.filter_type) {
     case "exact": return value === cond.value;
+    case "not_equal": return value !== cond.value;
+    case "empty": return value.trim() === "";
+    case "not_empty": return value.trim() !== "";
     case "contains": return value.includes(cond.value);
     case "starts_with": return value.startsWith(cond.value);
     case "regex": try { return new RegExp(cond.value).test(value); } catch { return false; }
@@ -286,6 +290,36 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
   }, [isActive, sheetLoaded, traceSeq, tabId, tab?.info, tab?.activeSheetName, handleSheetSelect,
     rowNumbers, frozenDisplayRows, filters]);
 
+  // 行番号の指定 (book.xlsx:120)。番号は、左端に出ている行番号で数える
+  useEffect(() => {
+    if (!isActive || !sheetLoaded) return;
+    const place = jumpPlace(filePath, "line");
+    if (!place) return;
+    // 残しておくと、読み直すたびにこの行へ引き戻してしまう
+    useSearchStore.setState({ jump: null });
+    const last = tab?.sheetData?.rows.length ?? 0;
+    if (last === 0) return;
+    if (place.line >= last) showInfo(`このシートで表示できるのは ${last.toLocaleString()} 行目までです`);
+    const target = Math.min(place.line, last - 1);
+    // 固定行は常に見えている
+    if (target < frozenDisplayRows.length) return;
+    const row = rowNumbers.indexOf(target + 1);
+    if (row < 0) {
+      showInfo("絞り込みで隠れている行です。絞り込みを解除すると表示できます");
+      return;
+    }
+    useXlsxStore.getState().setSelection(tabId, { row, col: 0 }, { row, col: headers.length - 1 });
+    scrollToRowRef.current?.(row);
+  }, [isActive, sheetLoaded, jumpSeq, tabId, filePath, tab?.sheetData, rowNumbers, frozenDisplayRows, headers]);
+
+  // 前の場所へ戻るときなどに、指定されたシートへ切り替える
+  const wantedSheet = tab?.wantedSheet;
+  useEffect(() => {
+    if (!wantedSheet || !sheetLoaded) return;
+    useXlsxStore.getState().wantSheet(tabId, null);
+    if (tab?.info?.sheets.some((s) => s.name === wantedSheet)) handleSheetSelect(wantedSheet);
+  }, [wantedSheet, sheetLoaded, tabId, tab?.info, handleSheetSelect]);
+
   const searchMatchSet = useMemo(() => {
     const set = new Set<string>();
     for (const m of cellMatches) set.add(`${m.row}:${m.col}`);
@@ -371,6 +405,15 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         rowNumbers: rowNumbers.slice(first, last + 1),
         name: tab?.activeSheetName ?? "",
       }),
+    filterItems: (row, col) => {
+      if (!displayRows[row]) return [];
+      const cell = { column: headers[col], columnIndex: col, value: displayRows[row][col] ?? "" };
+      return cellFilterItems(cell, filters, (next) => {
+        // 行の並びが変わるので、選択を残すと別の行を指してしまう
+        useXlsxStore.getState().setSelection(tabId, null, null);
+        useXlsxStore.getState().setFilters(tabId, next);
+      });
+    },
   });
 
   const handleFilterClick = useCallback(
@@ -382,11 +425,10 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
 
   const handleFilterApply = useCallback(
     (cond: FilterCondition) => {
-      const newFilters = [
-        ...(tab?.filters ?? []).filter((f) => f.column !== cond.column),
-        cond,
-      ];
-      useXlsxStore.getState().setFilters(tabId, newFilters);
+      // 絞り込みの欄には、その列の最初の条件が出ている。同じ列のほかの条件は残す
+      const current = tab?.filters ?? [];
+      const edited = current.find((f) => f.column === cond.column) ?? null;
+      useXlsxStore.getState().setFilters(tabId, putFilter(current, cond, edited));
       setFilterPopover(null);
     },
     [tabId, tab?.filters]

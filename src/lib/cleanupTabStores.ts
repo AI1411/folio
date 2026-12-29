@@ -8,6 +8,7 @@ import { useSqliteStore } from "../stores/sqliteStore";
 import { useTreeStore } from "../stores/treeStore";
 import { useXlsxStore } from "../stores/xlsxStore";
 import { forgetScroll } from "./scrollMemory";
+import { forgetTextView } from "./textView";
 
 /** Free per-format viewer store state when a tab is closed. */
 export function cleanupTabStores(tabId: string): void {
@@ -21,4 +22,5 @@ export function cleanupTabStores(tabId: string): void {
   useTreeStore.getState().removeTab(tabId);
   useReadMarksStore.getState().removeTab(tabId);
   forgetScroll(tabId);
+  forgetTextView(tabId);
 }

@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+const copyText = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("../lib/clipboard", () => ({ copyText }));
 import { Sidebar } from "../components/Sidebar";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useFolderStore } from "../stores/folderStore";
@@ -61,6 +63,19 @@ describe("Sidebar", () => {
           },
         },
       });
+    });
+
+    it("右クリックから、パスと相対パスをコピーする", async () => {
+      render(<Sidebar isOpen={true} onOpenFile={noop} onPickFolder={noop} />);
+      for (const [label, copied] of [["パスをコピー", "/r/proj/b.csv"], ["相対パスをコピー", "b.csv"]]) {
+        fireEvent.contextMenu(screen.getByText("b.csv"));
+        await act(async () => {
+          fireEvent.click(screen.getByRole("menuitem", { name: label }));
+        });
+        expect(copyText).toHaveBeenLastCalledWith(copied);
+      }
+      fireEvent.contextMenu(screen.getByText("b.csv"));
+      expect(screen.getByRole("menuitem", { name: "Finder で表示" })).toBeInTheDocument();
     });
 
     it("フォルダ名とファイルを並べ、クリックで開く", () => {

@@ -512,6 +512,35 @@ describe("CsvViewer の行のコピー", () => {
     expect(useCsvStore.getState().tabs.t1.selectedAnchor).toEqual({ row: 2, col: 1 });
   });
 
+  it("セルの右クリックから、その値だけの表示と除外を選べる", async () => {
+    const container = await open([["3", "c"], ["1", ""], ["2", "b"]]);
+    const pick = async (target: HTMLElement, label: string) => {
+      fireEvent.contextMenu(target);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("menuitem", { name: label }));
+      });
+    };
+    const filters = () => useCsvStore.getState().tabs.t1.filters;
+    await pick(cellAt(container, "c"), "「c」の行を除く");
+    expect(filters()).toEqual([{ column: "name", column_index: 1, filter_type: "not_equal", value: "c" }]);
+    expect(calls.filter((c) => c.cmd === "filter_csv").slice(-1)[0]?.args.conditions).toEqual(filters());
+  });
+
+  it("行番号を指定して開くと、並べ替えていてもファイルのその行を選ぶ", async () => {
+    table.headers = ["id", "name"];
+    table.rows = [["3", "c"], ["1", "a"], ["2", "b"]];
+    useCsvStore.getState().initTab("t1");
+    useCsvStore.setState((s) => ({
+      tabs: { ...s.tabs, t1: { ...s.tabs.t1, sort: { columnIndex: 0, direction: "asc" } } },
+    }));
+    act(() => useSearchStore.getState().goToLine("/dir/users.csv", 0));
+    render(<CsvViewer tabId="t1" filePath="/dir/users.csv" />);
+    // 左端の行番号が 1 の「3, c」は、昇順では最後に並ぶ
+    await waitFor(() => expect(useCsvStore.getState().tabs.t1.selectedAnchor).toEqual({ row: 2, col: 0 }));
+    expect(useCsvStore.getState().tabs.t1.selectedFocus).toEqual({ row: 2, col: 1 });
+    expect(useSearchStore.getState().jump).toBeNull();
+  });
+
   it("並べ替え中は、表示している順でコピーする", async () => {
     const container = await open([["3", "c"], ["1", "a"], ["2", "b"]]);
     await act(async () => {

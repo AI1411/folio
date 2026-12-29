@@ -1,17 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCsvStore } from "../stores/csvStore";
 import { useFolderStore } from "../stores/folderStore";
+import { useMarkdownStore } from "../stores/markdownStore";
 import { usePdfStore } from "../stores/pdfStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useSidebarStore } from "../stores/sidebarStore";
+import { useSqlStore, writtenSql } from "../stores/sqlStore";
 import { useSqliteStore } from "../stores/sqliteStore";
-import { useTabStore, type Tab } from "../stores/tabStore";
+import { useTabStore } from "../stores/tabStore";
 import { showInfo } from "../stores/toastStore";
 import { useXlsxStore } from "../stores/xlsxStore";
-import type { FileInfo, ScrollPosition } from "../types";
 import { isDirectory } from "./dirCommands";
 import { openFile } from "./fileCommands";
-import { keepScroll, keptScroll, onScrollKept } from "./scrollMemory";
+import { onScrollKept } from "./scrollMemory";
+import { parseSavedTab, saveTab, seedTab, type SavedTab } from "./tabSnapshot";
+import { onTextViewKept } from "./textView";
 
 const STORAGE_KEY = "session";
 const SAVE_DELAY_MS = 1000;
@@ -19,74 +22,34 @@ const MAX_TABS = 100;
 /** 復元を終えてからこの時間を無事に過ごしたら、次回も復元してよいとみなす */
 const SETTLE_MS = 3000;
 
-interface SavedTab {
-  path: string;
-  scroll?: ScrollPosition;
-  /** Excel のシート名か、SQLite の表の名前 */
-  sheet?: string;
-  /** PDF のページ (1 始まり) */
-  page?: number;
-}
-
 export interface Session {
   folder: string | null;
   expanded: string[];
   sidebarOpen: boolean;
   tabs: SavedTab[];
   activePath: string | null;
+  /** 書きかけの SQL */
+  sql?: string;
   /** 復元の途中で付ける印。残っていたら、前回は復元中に落ちている */
   restoring?: boolean;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-const isOffset = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 /** 保存された内容を項目ごとに検査し、不正なものは捨てる */
 export function parseSession(value: unknown): Session | null {
   if (!isObject(value)) return null;
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  const tabs = (Array.isArray(value.tabs) ? value.tabs : []).flatMap((t: unknown): SavedTab[] => {
-    if (!isObject(t) || typeof t.path !== "string") return [];
-    const { scroll } = t;
-    return [
-      {
-        path: t.path,
-        scroll:
-          isObject(scroll) && isOffset(scroll.top) && isOffset(scroll.left)
-            ? { top: scroll.top, left: scroll.left }
-            : undefined,
-        sheet: typeof t.sheet === "string" ? t.sheet : undefined,
-        page: isOffset(t.page) && t.page >= 1 ? Math.floor(t.page) : undefined,
-      },
-    ];
-  });
+  const tabs = (Array.isArray(value.tabs) ? value.tabs : []).flatMap((t: unknown) => parseSavedTab(t) ?? []);
   return {
     folder: typeof value.folder === "string" ? value.folder : null,
     expanded: strings(value.expanded),
     sidebarOpen: value.sidebarOpen === true,
     tabs: tabs.slice(0, MAX_TABS),
     activePath: typeof value.activePath === "string" ? value.activePath : null,
+    sql: typeof value.sql === "string" ? value.sql : undefined,
     restoring: value.restoring === true,
   };
-}
-
-function savedTab(tab: Tab): SavedTab {
-  const path = tab.filePath;
-  switch (tab.format) {
-    case "csv":
-    case "tsv":
-      return { path, scroll: useCsvStore.getState().tabs[tab.id]?.scroll ?? undefined };
-    case "xlsx": {
-      const sheet = useXlsxStore.getState().tabs[tab.id];
-      return { path, scroll: sheet?.scroll ?? undefined, sheet: sheet?.activeSheetName ?? undefined };
-    }
-    case "sqlite":
-      return { path, sheet: useSqliteStore.getState().tables[tab.id] };
-    case "pdf":
-      return { path, page: usePdfStore.getState().tabs[tab.id]?.currentPage };
-    default:
-      return { path, scroll: keptScroll(tab.id) };
-  }
 }
 
 export function currentSession(): Session {
@@ -97,30 +60,10 @@ export function currentSession(): Session {
     folder: root,
     expanded: Object.keys(expanded).filter((path) => expanded[path]),
     sidebarOpen: useSidebarStore.getState().isOpen,
-    tabs: kept.map(savedTab),
+    tabs: kept.map(saveTab),
     activePath: kept.find((t) => t.id === activeTabId)?.filePath ?? null,
+    sql: writtenSql(),
   };
-}
-
-/** ビューアが読み込むときに、保存した位置から表示させる */
-function seedViewer(tabId: string, format: FileInfo["format"], saved: SavedTab): void {
-  const scroll = saved.scroll ?? null;
-  if (format === "csv" || format === "tsv") {
-    useCsvStore.getState().initTab(tabId);
-    useCsvStore.setState((s) => ({ tabs: { ...s.tabs, [tabId]: { ...s.tabs[tabId], scroll } } }));
-  } else if (format === "xlsx") {
-    useXlsxStore.getState().initTab(tabId);
-    useXlsxStore.setState((s) => ({
-      tabs: { ...s.tabs, [tabId]: { ...s.tabs[tabId], scroll, activeSheetName: saved.sheet ?? null } },
-    }));
-  } else if (format === "sqlite") {
-    if (saved.sheet) useSqliteStore.getState().setTable(tabId, saved.sheet);
-  } else if (format === "pdf") {
-    usePdfStore.getState().initTab(tabId);
-    if (saved.page) usePdfStore.getState().setCurrentPage(tabId, saved.page);
-  } else if (scroll) {
-    keepScroll(tabId, scroll);
-  }
 }
 
 async function restoreFolder({ folder, expanded }: Session): Promise<void> {
@@ -137,7 +80,7 @@ async function restoreTabs({ tabs, activePath }: Session): Promise<void> {
   infos.forEach((info, i) => {
     if (!info) return;
     const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    seedViewer(id, info.format, tabs[i]);
+    seedTab(id, info.format, tabs[i]);
     useTabStore.getState().addTab({
       id,
       title: info.name,
@@ -182,7 +125,7 @@ export async function restoreSession(): Promise<void> {
   try {
     const raw = await invoke<string | null>("load_app_data", { key: STORAGE_KEY });
     const session = raw ? parseSession(JSON.parse(raw)) : null;
-    if (!session || (session.tabs.length === 0 && !session.folder)) return;
+    if (!session || (session.tabs.length === 0 && !session.folder && !session.sql)) return;
     // 開くと落ちるファイルがあっても、次の起動では開かずに済むようにする
     if (session.restoring) {
       showInfo("前回は起動の途中で終了したため、開いていたファイルを復元しませんでした");
@@ -190,6 +133,7 @@ export async function restoreSession(): Promise<void> {
     }
     await write({ ...session, restoring: true });
     useSidebarStore.getState().setOpen(session.sidebarOpen);
+    if (session.sql) useSqlStore.getState().setQuery(session.sql);
     await Promise.all([restoreFolder(session), restoreTabs(session)]);
   } catch (err) {
     console.warn("Failed to restore session:", err);
@@ -214,8 +158,11 @@ export function startSavingSession(): () => void {
     useXlsxStore.subscribe(schedule),
     useSqliteStore.subscribe(schedule),
     usePdfStore.subscribe(schedule),
+    useMarkdownStore.subscribe(schedule),
+    useSqlStore.subscribe(schedule),
     useSettingsStore.subscribe(schedule),
     onScrollKept(schedule),
+    onTextViewKept(schedule),
   ];
   return () => {
     saving = false;

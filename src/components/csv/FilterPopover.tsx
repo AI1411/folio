@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { isImeKey } from "../../lib/keyboard";
+import { needsValue } from "../../lib/cellFilter";
 import type { FilterCondition } from "../../types";
 
 const FILTER_TYPES: Array<{ value: FilterCondition["filter_type"]; label: string }> = [
   { value: "contains", label: "含む" },
   { value: "exact", label: "完全一致" },
+  { value: "not_equal", label: "等しくない (≠)" },
   { value: "starts_with", label: "前方一致" },
   { value: "regex", label: "正規表現" },
   { value: "gt", label: "より大きい (>)" },
@@ -12,6 +14,8 @@ const FILTER_TYPES: Array<{ value: FilterCondition["filter_type"]; label: string
   { value: "gte", label: "以上 (>=)" },
   { value: "lte", label: "以下 (<=)" },
   { value: "eq_num", label: "数値一致 (=)" },
+  { value: "empty", label: "空欄" },
+  { value: "not_empty", label: "空欄以外" },
 ];
 
 interface FilterPopoverProps {
@@ -50,7 +54,9 @@ export function FilterPopover({
   }, [onClose]);
 
   const handleApply = () => {
-    if (value.trim() === "") {
+    if (!needsValue(filterType)) {
+      onApply({ column, column_index: columnIndex, filter_type: filterType, value: "" });
+    } else if (value.trim() === "") {
       onClear();
     } else {
       onApply({ column, column_index: columnIndex, filter_type: filterType, value: value.trim() });
@@ -108,7 +114,8 @@ export function FilterPopover({
           color: "var(--text-primary)",
         }}
         type="text"
-        placeholder="値を入力..."
+        disabled={!needsValue(filterType)}
+        placeholder={needsValue(filterType) ? "値を入力..." : ""}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {

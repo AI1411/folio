@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { countSqliteRows, listSqliteTables, readSqliteRows } from "../../lib/sqliteCommands";
 import { useSearchStore } from "../../stores/searchStore";
-import { useSqliteStore } from "../../stores/sqliteStore";
+import { useSqliteStore, viewOf, type SqliteView } from "../../stores/sqliteStore";
 import type { SqliteFilter, SqliteRows, SqliteSort, SqliteTable } from "../../types";
 import { SqlResultTable } from "../sql/SqlResultTable";
 
@@ -56,14 +56,18 @@ function TableList({ tables, selected, onSelect }: {
   );
 }
 
-function TableRows({ filePath, table, filter, reloadCount }: {
+function TableRows({ tabId, filePath, table, filter, reloadCount }: {
+  tabId: string;
   filePath: string;
   table: SqliteTable;
   filter: SqliteFilter | null;
   reloadCount: number;
 }) {
-  const [sort, setSort] = useState<{ columnIndex: number; direction: "asc" | "desc" } | null>(null);
-  const [columnWidths, setColumnWidths] = useState<Record<number, number>>({});
+  const { sort, columnWidths } = useSqliteStore((s) => viewOf(s, tabId, table.name));
+  const updateView = (change: (view: SqliteView) => Partial<SqliteView>) =>
+    useSqliteStore.getState().updateView(tabId, table.name, change);
+  const setColumnWidths: React.Dispatch<React.SetStateAction<Record<number, number>>> = (next) =>
+    updateView((view) => ({ columnWidths: typeof next === "function" ? next(view.columnWidths) : next }));
   const [showsDefinition, setShowsDefinition] = useState(false);
   // 絞り込みを変えたら、最初のページに戻す
   const [pageOf, setPageOf] = useState<{ filter: SqliteFilter | null; page: number }>({ filter, page: 0 });
@@ -115,9 +119,9 @@ function TableRows({ filePath, table, filter, reloadCount }: {
 
   const handleSort = (columnIndex: number) => {
     goTo(0);
-    setSort((prev) => {
-      if (prev?.columnIndex !== columnIndex) return { columnIndex, direction: "asc" };
-      return prev.direction === "asc" ? { columnIndex, direction: "desc" } : null;
+    updateView(({ sort: prev }) => {
+      if (prev?.columnIndex !== columnIndex) return { sort: { columnIndex, direction: "asc" } };
+      return { sort: prev.direction === "asc" ? { columnIndex, direction: "desc" } : null };
     });
   };
 
@@ -245,7 +249,7 @@ export function SqliteViewer({ tabId, filePath, isActive, reloadCount }: Props) 
             selected={table.name}
             onSelect={(name) => useSqliteStore.getState().setTable(tabId, name)}
           />
-          <TableRows key={table.name} filePath={filePath} table={table} filter={filter} reloadCount={reloadCount} />
+          <TableRows key={table.name} tabId={tabId} filePath={filePath} table={table} filter={filter} reloadCount={reloadCount} />
         </div>
       )}
     </div>

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listFolderFiles } from "../lib/dirCommands";
 import { errorMessage } from "../lib/errorUtils";
+import { comboLabel, commandQuery, findCommands, type AppCommand } from "../lib/appCommands";
 import { isImeKey } from "../lib/keyboard";
 import {
   makeCandidate,
   parseQuickQuery,
   rankCandidates,
-  supportsLine,
+  canGoToLine,
   type Candidate,
   type QuickMatch,
 } from "../lib/quickOpen";
@@ -24,6 +25,9 @@ interface Props {
   onClose: () => void;
   /** 最初から入れておく文字 */
   initialInput?: string;
+  /** 入力の先頭が > のときに出す機能 */
+  commands?: AppCommand[];
+  onRun?: (command: AppCommand) => void;
 }
 
 interface FolderFiles {
@@ -58,7 +62,7 @@ function Highlighted({ match, start, end }: { match: QuickMatch; start: number; 
   return <>{parts}</>;
 }
 
-export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
+export function QuickOpen({ onOpen, onClose, initialInput = "", commands = [], onRun }: Props) {
   const root = useFolderStore((s) => s.root);
   const recentFiles = useRecentFilesStore((s) => s.recentFiles);
   const activePath = useTabStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.filePath);
@@ -70,12 +74,20 @@ export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   const openedRef = useRef(false);
 
-  // 開かずに閉じたら、書きかけの Markdown などへフォーカスを戻す
+  // ファイルを開かずに閉じたら、書きかけの Markdown などへフォーカスを戻す。
+  // 入力欄へ移ると本文の選択が消える環境があるので、選択も戻す
   useEffect(() => {
     const before = document.activeElement;
+    const selection = window.getSelection();
+    const range = selection && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
     inputRef.current?.focus();
     return () => {
-      if (!openedRef.current && before instanceof HTMLElement) before.focus();
+      if (openedRef.current) return;
+      if (before instanceof HTMLElement) before.focus();
+      if (range?.startContainer.isConnected && !(before instanceof HTMLTextAreaElement)) {
+        selection!.removeAllRanges();
+        selection!.addRange(range);
+      }
     };
   }, []);
 
@@ -108,37 +120,49 @@ export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
     return [...recent, ...(folder?.candidates.filter((c) => !seen.has(c.path)) ?? [])];
   }, [root, recentFiles, folder]);
 
+  const command = commandQuery(input);
+  const foundCommands = useMemo(() => (command === null ? [] : findCommands(commands, command)), [commands, command]);
+
   const { text, line } = parseQuickQuery(input, root);
   const matches = useMemo(() => {
+    if (command !== null) return [];
     if (text === "" && activePath) {
       // 名前なしの行番号は、表示中のファイルの中の移動
       if (line !== null) return rankCandidates([makeCandidate(activePath, activePath.split("/").pop()!)], "", 1);
       return rankCandidates(candidates.filter((c) => c.path !== activePath), "", MAX_ROWS);
     }
     return rankCandidates(candidates, text, MAX_ROWS);
-  }, [candidates, text, line, activePath]);
+  }, [candidates, command, text, line, activePath]);
+  const count = command === null ? matches.length : foundCommands.length;
   // 一覧の読み直しで候補が減ることがある
-  const current = Math.min(selected, matches.length - 1);
+  const current = Math.min(selected, count - 1);
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [current, matches]);
+  }, [current, matches, foundCommands]);
+
+  const runCommand = (found: AppCommand | undefined) => {
+    if (!found) return;
+    onClose();
+    onRun?.(found);
+  };
 
   const open = (match: QuickMatch | undefined) => {
     if (!match) return;
     const { path } = match.candidate;
     openedRef.current = true;
     onClose();
-    onOpen(path, supportsLine(path) ? line : null);
+    onOpen(path, canGoToLine(path) ? line : null);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (isImeKey(e.nativeEvent)) return;
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (step !== 0) {
-      if (matches.length > 0) setSelected((current + step + matches.length) % matches.length);
+      if (count > 0) setSelected((current + step + count) % count);
     } else if (e.key === "Enter") {
-      open(matches[current]);
+      if (command === null) open(matches[current]);
+      else runCommand(foundCommands[current]);
     } else if (e.key === "Escape") {
       onClose();
     } else if (e.key !== "Tab") {
@@ -150,7 +174,9 @@ export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
   };
 
   const muted = { color: "var(--text-secondary)" };
-  const notice = !root
+  const notice = command !== null
+    ? null
+    : !root
     ? "フォルダを開くと、中のファイルも候補に出ます"
     : folder?.truncated
       ? `ファイルが多いため、先頭の ${folder.candidates.length.toLocaleString()} 個だけが候補です`
@@ -169,7 +195,7 @@ export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="ファイルを素早く開く"
+        aria-label={command === null ? "ファイルを素早く開く" : "機能を名前で探す"}
         className="rounded-xl shadow-2xl flex flex-col overflow-hidden text-[0.929rem]"
         style={{
           width: "min(600px, 90vw)",
@@ -182,11 +208,11 @@ export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
         <input
           ref={inputRef}
           role="combobox"
-          aria-expanded={matches.length > 0}
+          aria-expanded={count > 0}
           aria-controls="quick-open-list"
-          aria-activedescendant={matches.length > 0 ? optionId(current) : undefined}
+          aria-activedescendant={count > 0 ? optionId(current) : undefined}
           aria-label="ファイル名"
-          placeholder="ファイル名の一部（main.rs:120 で行を指定）"
+          placeholder="ファイル名の一部（main.rs:120 で行を指定、> で機能を探す）"
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"
@@ -205,6 +231,21 @@ export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
           </div>
         )}
         <div ref={listRef} id="quick-open-list" role="listbox" aria-label="候補" className="overflow-y-auto py-1">
+          {foundCommands.map((found, i) => (
+            <div
+              key={found.label}
+              id={optionId(i)}
+              role="option"
+              aria-selected={i === current}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => runCommand(found)}
+              className="flex items-center gap-2 h-7 px-4 cursor-default hover:bg-[var(--bg-hover)]"
+              style={i === current ? { backgroundColor: "var(--bg-hover)" } : undefined}
+            >
+              <span className="truncate flex-1">{found.label}</span>
+              {found.combo && <kbd className="text-xs shrink-0" style={muted}>{comboLabel(found.combo)}</kbd>}
+            </div>
+          ))}
           {matches.map((match, i) => {
             const { path, label, nameStart } = match.candidate;
             return (
@@ -229,18 +270,18 @@ export function QuickOpen({ onOpen, onClose, initialInput = "" }: Props) {
                 </span>
                 {line !== null && i === current && (
                   <span className="text-xs shrink-0" style={muted}>
-                    {supportsLine(path)
+                    {canGoToLine(path)
                       ? `${(line + 1).toLocaleString()} 行へ`
-                      : "行の指定はテキストと Markdown だけ"}
+                      : "この形式は行を指定できません"}
                   </span>
                 )}
               </div>
             );
           })}
         </div>
-        {matches.length === 0 && !error && (
+        {count === 0 && !error && (
           <div role="status" className="px-4 pb-3 pt-1 text-xs" style={muted}>
-            {root && !folder ? "読み込み中…" : text ? "見つかりませんでした" : "候補がありません"}
+            {command === null && root && !folder ? "読み込み中…" : text || command ? "見つかりませんでした" : "候補がありません"}
           </div>
         )}
         {notice && (

@@ -8,6 +8,7 @@ import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { markTextMatches, type TextMatch } from "../../lib/textSearch";
 import { clearSearchMarks } from "../../lib/searchHighlight";
 import { keepScroll, keptScroll } from "../../lib/scrollMemory";
+import { keepTextView, keptTextView } from "../../lib/textView";
 import { hashUnit, markOfRow, positionsOfRows } from "../../lib/readMarks";
 import { useReadMarksStore } from "../../stores/readMarksStore";
 import { useSearchStore } from "../../stores/searchStore";
@@ -148,12 +149,14 @@ function ToggleButton({
 
 export function TextViewer({ filePath, tabId = filePath, isActive = true, reloadCount = 0 }: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [wrap, setWrap] = useState(false);
-  const [pretty, setPretty] = useState(false);
+  const [keptView] = useState(() => keptTextView(tabId));
+  const [wrap, setWrap] = useState(keptView?.wrap ?? false);
+  const [pretty, setPretty] = useState(keptView?.pretty ?? false);
   /** 出力が続いている標準入力。最初から末尾を見せる */
   const live = useTabStore((s) => s.tabs.find((t) => t.id === tabId)?.live ?? false);
   const [tail, setTail] = useState(live);
-  const [minLevel, setMinLevel] = useState<MinLevel>(null);
+  const [minLevel, setMinLevel] = useState<MinLevel>(keptView?.minLevel ?? null);
+  useEffect(() => keepTextView(tabId, { wrap, pretty, minLevel }), [tabId, wrap, pretty, minLevel]);
   const [highlighted, setHighlighted] = useState<{
     src: string;
     lang: string;
@@ -560,6 +563,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
           }}
           className={`text-viewer flex-1 overflow-auto${wrap ? " text-viewer-wrap" : ""}${fromMiddle ? " text-viewer-unnumbered" : ""}`}
           data-testid="text-viewer-body"
+          data-place-scroll
           data-trace="text"
           data-trace-lines={numbered || undefined}
         >

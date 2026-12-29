@@ -261,6 +261,7 @@ pub fn run() {
             text_commands::read_text,
             dir_commands::list_dir,
             dir_commands::is_directory,
+            dir_commands::folder_times,
             search_commands::list_search_files,
             search_commands::list_folder_files,
             search_commands::find_mentioned_file,

@@ -46,7 +46,14 @@ export function parseQuickQuery(input: string, root?: string | null): QuickQuery
   return { text, line: line > 0 ? line - 1 : null };
 }
 
-/** 行を指定して開ける形式か */
+const TABLE_WITH_ROWS = ["csv", "tsv", "xlsx"];
+
+/** 行番号を指定して移れる形式か。表では、左端に出ている行番号で数える */
+export function canGoToLine(path: string): boolean {
+  return supportsLine(path) || TABLE_WITH_ROWS.includes(path.split(".").pop()?.toLowerCase() ?? "");
+}
+
+/** 文章として行を数えられる形式か */
 export function supportsLine(path: string): boolean {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   return ext === "md" || ext === "markdown" || TEXT_EXTENSIONS.some((e) => e === ext);

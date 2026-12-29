@@ -83,6 +83,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &shortcut(app, "保存", "cmd+s", "CmdOrCtrl+S")?,
             &separator()?,
             &shortcut(app, "タブを閉じる", "cmd+w", "CmdOrCtrl+W")?,
+            &shortcut(
+                app,
+                "閉じたタブを開き直す",
+                "cmd+shift+t",
+                "CmdOrCtrl+Shift+T",
+            )?,
         ],
     )?;
 
@@ -114,6 +120,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "view",
         "表示",
         &[
+            &shortcut(app, "機能を名前で探す…", "cmd+shift+p", "CmdOrCtrl+Shift+P")?,
+            &separator()?,
+            &shortcut(app, "前の場所へ戻る", "cmd+[", "CmdOrCtrl+[")?,
+            &shortcut(app, "次の場所へ進む", "cmd+]", "CmdOrCtrl+]")?,
+            &separator()?,
             &shortcut(app, "サイドバー", "cmd+b", "CmdOrCtrl+B")?,
             &shortcut(app, "表への SQL", "cmd+shift+e", "CmdOrCtrl+Shift+E")?,
             &shortcut(app, "数字の出どころ", "cmd+shift+l", "CmdOrCtrl+Shift+L")?,

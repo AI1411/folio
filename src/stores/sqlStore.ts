@@ -57,6 +57,15 @@ export function sqlFiles(): SqlFile[] {
     .map((t) => ({ path: t.filePath, delimiter: csvDelimiter(t.filePath) }));
 }
 
+/** パネルを開いたときに入れておいた SQL。書き換えるまでは、書いたものとはみなさない */
+let offeredSql = "";
+
+/** 利用者が書いた SQL。無ければ undefined */
+export function writtenSql(): string | undefined {
+  const { query } = useSqlStore.getState();
+  return query.trim() === "" || query === offeredSql ? undefined : query;
+}
+
 export const useSqlStore = create<SqlState>((set, get) => {
   // 閉じたり開き直したりした後に届いた、古い一覧や列を捨てるための番号
   let generation = 0;
@@ -115,7 +124,8 @@ export const useSqlStore = create<SqlState>((set, get) => {
         const first = active.find((t) => t.sheet === activeSheet) ?? active[0] ?? tables[0];
         // 初めて開いたときは、表示中の表をすぐに実行できる形で入れておく
         if (first && get().query.trim() === "") {
-          set({ query: `SELECT *\nFROM ${first.sql}\nLIMIT 100` });
+          offeredSql = `SELECT *\nFROM ${first.sql}\nLIMIT 100`;
+          set({ query: offeredSql });
         }
         const toLoad = opened.length > 0 ? opened : first ? [first.name] : [];
         await Promise.all(toLoad.map(loadDetail));

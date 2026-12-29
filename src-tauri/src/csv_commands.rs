@@ -364,6 +364,9 @@ pub(crate) fn compile_filters(
 fn compiled_row_matches(value: &str, filter: &CompiledFilter) -> bool {
     match filter.filter_type.as_str() {
         "exact" => value == filter.value,
+        "not_equal" => value != filter.value,
+        "empty" => value.trim().is_empty(),
+        "not_empty" => !value.trim().is_empty(),
         "contains" => value.contains(&filter.value),
         "starts_with" => value.starts_with(&filter.value),
         "regex" => filter
@@ -1121,6 +1124,28 @@ mod tests {
         let result = apply_filters(&headers, &rows, &[cond]).unwrap();
         assert_eq!(result.len(), 1);
         assert_eq!(result[0][1], "Osaka");
+    }
+
+    #[test]
+    fn filter_excludes_a_value_and_finds_blanks() {
+        let headers = vec!["city".into()];
+        let rows: Vec<Vec<String>> = ["Tokyo", "", "Osaka", " "]
+            .iter()
+            .map(|v| vec![v.to_string()])
+            .collect();
+        let values = |filter_type: &str, value: &str| {
+            let cond = FilterCondition {
+                column: "city".into(),
+                column_index: Some(0),
+                filter_type: filter_type.into(),
+                value: value.into(),
+            };
+            let found = apply_filters(&headers, &rows, &[cond]).unwrap();
+            found.iter().map(|r| r[0].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(values("not_equal", "Tokyo"), ["", "Osaka", " "]);
+        assert_eq!(values("empty", ""), ["", " "]);
+        assert_eq!(values("not_empty", ""), ["Tokyo", "Osaka"]);
     }
 
     #[test]

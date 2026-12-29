@@ -35,8 +35,8 @@ interface VirtualTableProps {
   onSort: (colIndex: number) => void;
   onColumnResize: (colIndex: number, width: number) => void;
   onCellClick: (row: number, col: number, shift: boolean) => void;
-  /** 行 (行番号の欄を含む) の右クリック */
-  onRowContextMenu?: (row: number, e: React.MouseEvent) => void;
+  /** 行 (行番号の欄を含む) の右クリック。col は、セルの上で押したときの列 */
+  onRowContextMenu?: (row: number, e: React.MouseEvent, col?: number) => void;
   /** キーボードでの選択 */
   onSelect?: (anchor: SelectedCell, focus: SelectedCell) => void;
   /** コピーする行を返す (表示順、両端を含む)。省略時は rows から取る */
@@ -393,6 +393,7 @@ export function VirtualTable({
     <>
     <div
       ref={parentRef}
+      data-place-scroll
       tabIndex={0}
       onKeyDown={handleKeyDown}
       className="overflow-auto flex-1 relative select-none outline-none"
@@ -594,7 +595,8 @@ export function VirtualTable({
                 ((e) => {
                   e.preventDefault();
                   contextMenuOpenedRef.current = true;
-                  onRowContextMenu(virtualRow.index, e);
+                  const col = (e.target as Element).closest<HTMLElement>("[data-col]")?.dataset.col;
+                  onRowContextMenu(virtualRow.index, e, col === undefined ? undefined : Number(col));
                 })
               }
             >
@@ -628,6 +630,7 @@ export function VirtualTable({
                     key={colIdx}
                     data-trace="cell"
                     data-trace-pos={`${rowNumber - 1}:${colIdx}`}
+                    data-col={colIdx}
                     className={`flex items-center px-2 text-xs overflow-hidden cursor-default ${layout.numeric[colIdx] ? "justify-end" : ""}`}
                     style={{
                       width: getColWidth(colIdx),

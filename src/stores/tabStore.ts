@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { FileFormat } from "../types";
 import { cleanupTabStores } from "../lib/cleanupTabStores";
+import { rememberClosed } from "../lib/closedTabStack";
 
 export interface Tab {
   id: string;
@@ -28,6 +29,12 @@ interface TabState {
   bumpReload: (id: string) => void;
 }
 
+/** 開き直せるように控えてから、ビューアの状態を片付ける */
+function discard(tabs: Tab[], closing: Tab[]): void {
+  rememberClosed(tabs, closing);
+  for (const tab of closing) cleanupTabStores(tab.id);
+}
+
 export const useTabStore = create<TabState>((set, get) => ({
   tabs: [],
   activeTabId: null,
@@ -42,7 +49,8 @@ export const useTabStore = create<TabState>((set, get) => ({
   },
 
   removeTab: (id) => {
-    cleanupTabStores(id);
+    const { tabs } = get();
+    discard(tabs, tabs.filter((t) => t.id === id));
     set((state) => {
       const idx = state.tabs.findIndex((t) => t.id === id);
       const newTabs = state.tabs.filter((t) => t.id !== id);
@@ -73,9 +81,7 @@ export const useTabStore = create<TabState>((set, get) => ({
 
   closeOtherTabs: (id) => {
     const { tabs } = get();
-    for (const tab of tabs) {
-      if (tab.id !== id) cleanupTabStores(tab.id);
-    }
+    discard(tabs, tabs.filter((t) => t.id !== id));
     set({
       tabs: tabs.filter((t) => t.id === id),
       activeTabId: id,
@@ -86,8 +92,7 @@ export const useTabStore = create<TabState>((set, get) => ({
     const { tabs, activeTabId } = get();
     const idx = tabs.findIndex((t) => t.id === id);
     if (idx === -1) return;
-    const toClose = tabs.slice(idx + 1);
-    for (const tab of toClose) cleanupTabStores(tab.id);
+    discard(tabs, tabs.slice(idx + 1));
     const newTabs = tabs.slice(0, idx + 1);
     const stillActive =
       activeTabId != null && newTabs.some((t) => t.id === activeTabId);

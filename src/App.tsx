@@ -16,8 +16,9 @@ import { QuickOpen } from "./components/QuickOpen";
 import { RecentFilesMenu } from "./components/RecentFilesMenu";
 import { openFile, showOpenDialog, showOpenFolderDialog } from "./lib/fileCommands";
 import { isDirectory } from "./lib/dirCommands";
-import { supportsLine } from "./lib/quickOpen";
+import { canGoToLine } from "./lib/quickOpen";
 import { useFolderStore } from "./stores/folderStore";
+import { useFolderSearchStore } from "./stores/folderSearchStore";
 import { confirmCloseDirtyTabs, confirmUnsaved } from "./lib/confirmUnsaved";
 import { flushSession, restoreSession, startSavingSession } from "./lib/session";
 import { useSidebarStore } from "./stores/sidebarStore";
@@ -35,6 +36,11 @@ import {
 import type { RecentFile } from "./stores";
 import type { OpenRequest } from "./types";
 import { Toast } from "./components/Toast";
+import { SHORTCUT_COMMANDS, type AppCommand } from "./lib/appCommands";
+import { newTabId, reopenClosedTab } from "./lib/closedTabs";
+import { goBack, goForward, rememberPlace, startPlaceHistory } from "./lib/placeHistory";
+import { copyPath, revealPath } from "./lib/pathMenu";
+import { asQuery, selectedText } from "./lib/selectedText";
 import { errorMessage } from "./lib/errorUtils";
 import { dispatchMenuShortcut } from "./lib/menuShortcuts";
 import { useShortcuts } from "./hooks/useShortcuts";
@@ -79,7 +85,7 @@ async function handleOpenPath(
     if (existing) {
       setActiveTab(existing.id);
     } else {
-      const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const id = newTabId();
       addTab({
         id,
         title: info.name,
@@ -142,6 +148,7 @@ async function openPlace(path: string, place: PassagePlace): Promise<void> {
   if (!(await openAndShow(path))) return;
   const tabId = useTabStore.getState().activeTabId!;
   const pdf = usePdfStore.getState();
+  rememberPlace();
   if (!pdf.tabs[tabId]) pdf.initTab(tabId);
   pdf.setCurrentPage(tabId, place.page);
 }
@@ -171,6 +178,47 @@ function toggleSqlPanel() {
   // 逆引きのパネルとは同じ場所に出すので、入れ替える
   if (useNumberTraceStore.getState().picked) useNumberTraceStore.getState().close();
   open();
+}
+
+const PDF_ZOOM_STEP = 0.25;
+
+/** ⌘+ などの拡大。PDF を見ているときは、画面の文字ではなく PDF の倍率を変える */
+function zoom(change: "in" | "out" | "reset"): void {
+  const { tabs, activeTabId } = useTabStore.getState();
+  const pdf = usePdfStore.getState();
+  const view = activeTabId ? pdf.tabs[activeTabId] : undefined;
+  if (activeTabId && view && tabs.find((t) => t.id === activeTabId)?.format === "pdf") {
+    const next = { in: view.zoom + PDF_ZOOM_STEP, out: view.zoom - PDF_ZOOM_STEP, reset: 1 }[change];
+    pdf.setZoom(activeTabId, next);
+    return;
+  }
+  const settings = useSettingsStore.getState();
+  ({ in: settings.increaseZoom, out: settings.decreaseZoom, reset: settings.resetZoom })[change]();
+}
+
+function activeTab() {
+  const { tabs, activeTabId } = useTabStore.getState();
+  return tabs.find((t) => t.id === activeTabId);
+}
+
+const { setTheme } = useSettingsStore.getState();
+/** ショートカットの無い機能。path を使うものは、ファイルを表示しているときだけ出す */
+const OTHER_COMMANDS: AppCommand[] = [
+  { label: "テーマをライトにする", words: "theme light", run: () => setTheme("light") },
+  { label: "テーマをダークにする", words: "theme dark", run: () => setTheme("dark") },
+  { label: "テーマをシステムに合わせる", words: "theme system", run: () => setTheme("system") },
+];
+const FILE_COMMANDS: AppCommand[] = [
+  { label: "表示中のファイルのパスをコピー", words: "copy path", run: () => { const t = activeTab(); if (t) copyPath(t.filePath); } },
+  { label: "表示中のファイルを Finder で表示", words: "reveal finder", run: () => { const t = activeTab(); if (t) revealPath(t.filePath); } },
+];
+
+function runCommand({ combo, run }: AppCommand): void {
+  // 閉じた画面がフォーカスと選択を元に戻してから実行する
+  setTimeout(() => {
+    if (run) run();
+    else if (combo) dispatchMenuShortcut(combo);
+  });
 }
 
 const { setOpen: setSidebarOpen, toggle: toggleSidebar } = useSidebarStore.getState();
@@ -237,6 +285,8 @@ function App() {
       stop?.();
     };
   }, []);
+
+  useEffect(startPlaceHistory, []);
 
   // 起動時に更新チェック
   useEffect(() => {
@@ -332,6 +382,10 @@ function App() {
       void openFolderWithDialog(() => setSidebarOpen(true));
     },
     "cmd+p": () => setQuickOpen((prev) => (prev === null ? "" : null)),
+    "cmd+shift+p": () => setQuickOpen((prev) => (prev === null ? ">" : null)),
+    "cmd+[": () => { void goBack(); },
+    "cmd+]": () => { void goForward(); },
+    "cmd+shift+t": () => { void reopenClosedTab(); },
     "cmd+shift+d": () => {
       const { tabs, activeTabId: id } = useTabStore.getState();
       const tab = tabs.find((t) => t.id === id);
@@ -383,17 +437,23 @@ function App() {
     // ズーム
     // "+" の打ち方は配列で違う (US は Shift+=、JIS は Shift+;)。Shift を押しても
     // key が "=" や ";" のままになる環境があるので、それも受ける
-    "cmd++": () => useSettingsStore.getState().increaseZoom(),
-    "cmd+shift++": () => useSettingsStore.getState().increaseZoom(),
-    "cmd+=": () => useSettingsStore.getState().increaseZoom(),
-    "cmd+shift+=": () => useSettingsStore.getState().increaseZoom(),
-    "cmd+shift+;": () => useSettingsStore.getState().increaseZoom(),
-    "cmd+-": () => useSettingsStore.getState().decreaseZoom(),
-    "cmd+0": () => useSettingsStore.getState().resetZoom(),
+    "cmd++": () => zoom("in"),
+    "cmd+shift++": () => zoom("in"),
+    "cmd+=": () => zoom("in"),
+    "cmd+shift+=": () => zoom("in"),
+    "cmd+shift+;": () => zoom("in"),
+    "cmd+-": () => zoom("out"),
+    "cmd+0": () => zoom("reset"),
     "cmd+f": () => {
-      useSearchStore.getState().focusSearch();
+      const { options, setQuery, focusSearch } = useSearchStore.getState();
+      const text = selectedText();
+      if (text) setQuery(asQuery(text, options.useRegex));
+      focusSearch();
     },
     "cmd+shift+f": () => {
+      const { options, setQuery } = useFolderSearchStore.getState();
+      const text = selectedText();
+      if (text) setQuery(asQuery(text, options.useRegex));
       setSidebarOpen(true);
       setSidebarMode("search");
       setSearchFocusSeq((n) => n + 1);
@@ -456,7 +516,7 @@ function App() {
       const { addTab, setActiveTab } = useTabStore.getState();
       for (const { path, line, temporary, live } of requests) {
         await handleOpenPath(path, addTab, setActiveTab, () => setSidebarOpen(true), { temporary, live });
-        if (line !== null && supportsLine(path) && isShown(path)) {
+        if (line !== null && canGoToLine(path) && isShown(path)) {
           useSearchStore.getState().goToLine(path, Math.max(line - 1, 0));
         }
       }
@@ -559,6 +619,8 @@ function App() {
           onOpen={(path, line) => { void openAtLine(path, line); }}
           onClose={() => setQuickOpen(null)}
           initialInput={quickOpen}
+          commands={activeTabId ? [...SHORTCUT_COMMANDS, ...FILE_COMMANDS, ...OTHER_COMMANDS] : [...SHORTCUT_COMMANDS, ...OTHER_COMMANDS]}
+          onRun={runCommand}
         />
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}

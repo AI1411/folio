@@ -21,7 +21,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (args.path.includes("slow")) await new Promise((r) => setTimeout(r, 20));
     if (args.path.includes("missing")) throw "見つかりません";
     const name = args.path.split("/").pop()!;
-    return { path: args.path, name, format: name.endsWith(".csv") ? "csv" : "text", size: 1 };
+    return { path: args.path, name, format: { csv: "csv", pdf: "pdf" }[name.split(".").pop()!] ?? "text", size: 1 };
   },
 }));
 vi.mock("@tauri-apps/api/webview", () => ({
@@ -65,7 +65,7 @@ describe("folio コマンドや Finder から開く", () => {
   });
 
   it("行を指定できない形式と、開けなかったファイルでは移動しない", async () => {
-    await send(request("/a.csv", 5), request("/missing.log", 5));
+    await send(request("/a.pdf", 5), request("/missing.log", 5));
     expect(useTabStore.getState().tabs).toHaveLength(1);
     expect(useSearchStore.getState().jump).toBeNull();
   });
