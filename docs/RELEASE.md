@@ -48,6 +48,8 @@ task changelog       # 次のリリースに入る変更点
 - `TAURI_SIGNING_PRIVATE_KEY`
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（鍵にパスワードを付けた場合）
 
+今の鍵は 2026-12-29 に作ったもので、パスワードはありません。GitHub に登録した secret は読み出せないので、元の鍵ファイルを必ず控えておいてください。
+
 鍵は `src-tauri/tauri.conf.json` の `pubkey` と対になっている必要があります。対でない鍵で公開すると、使っている人のアプリが更新を受け付けません。
 
 ## 手でリリースする

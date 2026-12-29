@@ -53,7 +53,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJCMUY3RDQ3QjRDODM2OEQKUldTTk5zaTBSMzBmSy9nVm9tVFNSNzZxdHJscUdQNlMrNW4rakUxQW82RjN6OWxBUkxaYWFDcnEK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUzRTNDNjk3QTMyNjU5MkMKUldRc1dTYWpsOGJqVTBxWUFnT3huL3JlSXVDSnJSQ0l6QkdGUkcyS2ZSVjMvZnZDZnFOTTFsUGUK",
       "endpoints": [
         "https://github.com/AI1411/folio/releases/latest/download/latest.json"
       ]
