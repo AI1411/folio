@@ -309,7 +309,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## リリース
 
-リリース手順は [docs/RELEASE.md](docs/RELEASE.md) を参照。ワンコマンドで changelog 確認 → バージョン bump → tag push までを行い、GitHub Actions が DMG ビルドと Release 作成を自動実行します。
+`main` にマージすると、GitHub Actions が番号を決めて DMG をビルドし、公開します。番号は PR のタイトルの `feat:` や `fix:` で決まります。詳しくは [docs/RELEASE.md](docs/RELEASE.md) を参照してください。
 
 ## ライセンス
 
