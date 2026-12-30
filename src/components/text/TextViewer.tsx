@@ -20,6 +20,7 @@ import { useIsDark } from "../../hooks/useIsDark";
 import { useMarkViewport } from "../../hooks/useMarkViewport";
 import { useTabStore } from "../../stores/tabStore";
 import { CsvViewer } from "../csv/CsvViewer";
+import { LogGroups } from "./LogGroups";
 import { TreeViewer } from "./TreeViewer";
 import { ESC, parseAnsiLine } from "../../lib/ansi";
 import { linesAtLevel, openFormats, type MinLevel } from "../../lib/logLines";
@@ -156,6 +157,8 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   /** 出力が続いている標準入力。最初から末尾を見せる */
   const live = useTabStore((s) => s.tabs.find((t) => t.id === tabId)?.live ?? false);
   const [tail, setTail] = useState(live);
+  /** 同じ文面のログをまとめて見せる */
+  const [grouped, setGrouped] = useState(false);
   const [minLevel, setMinLevel] = useState<MinLevel>(keptView?.minLevel ?? null);
   useEffect(() => keepTextView(tabId, { wrap, pretty, minLevel }), [tabId, wrap, pretty, minLevel]);
   const [highlighted, setHighlighted] = useState<{
@@ -258,8 +261,9 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   const dataView = useTreeStore((s) => s.tabs[tabId]?.shown ?? null);
   const showTree = dataView === "tree" && canShowTree;
   const showTable = dataView === "table" && canShowTable;
-  /** 本文の代わりに、ツリーか表を見せている */
-  const showData = showTree || showTable;
+  const showGroups = grouped && logMode;
+  /** 本文の代わりに、ツリーか表か、まとめたログを見せている */
+  const showData = showTree || showTable || showGroups;
   const toggleData = (view: DataView) => {
     useTreeStore.getState().setShown(tabId, dataView === view ? null : view, jumpSeq);
     // 一致の数え方は表示ごとに違うので、切り替えた先で数え直す
@@ -306,6 +310,17 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     setMinLevel(next);
   };
 
+  const jumpFromGroup = (line: number) => {
+    if (fromMiddle) {
+      // 行番号では指せないので、その行を見える高さに出す
+      atEndRef.current = false;
+      anchorRef.current = line;
+      setGrouped(false);
+    } else {
+      useSearchStore.getState().goToLine(filePath, line);
+    }
+  };
+
   // ── 検索 ──
   /** 今の検索を始めたときの内容。ファイルの読み直しで変わったのかを見分ける */
   const searchedRef = useRef<{ key: string; src: string } | null>(null);
@@ -325,6 +340,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
       if (pretty) setPretty(false);
       if (tail) setTail(false);
       if (minLevel) setMinLevel(null);
+      if (grouped) setGrouped(false);
     }
   }
 
@@ -342,6 +358,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   if (isActive && traceJumping && pretty) setPretty(false);
   if (isActive && traceJumping && tail) setTail(false);
   if (isActive && traceJumping && minLevel) setMinLevel(null);
+  if (isActive && traceJumping && grouped) setGrouped(false);
   useEffect(() => {
     if (isActive && traceJumping && showData) useTreeStore.getState().setShown(tabId, null);
   }, [isActive, tabId, traceJumping, showData]);
@@ -466,6 +483,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
           reveal: (position) => {
             setPretty(false);
             setMinLevel(null);
+            setGrouped(false);
             if (showData) useTreeStore.getState().setShown(tabId, null);
             setRevealing({ line: position });
           },
@@ -507,12 +525,21 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
           </>
         ) : (
           <>
-            <ToggleButton active={wrap} onClick={() => setWrap((v) => !v)}>折り返し</ToggleButton>
+            {!showGroups && <ToggleButton active={wrap} onClick={() => setWrap((v) => !v)}>折り返し</ToggleButton>}
             {prettyText !== null && (
               <ToggleButton active={pretty} onClick={() => setPretty((v) => !v)}>JSON を整形</ToggleButton>
             )}
             {logMode && (
               <>
+                <ToggleButton
+                  active={grouped}
+                  onClick={() => {
+                    setGrouped((v) => !v);
+                    useSearchStore.getState().setMatchCount(0);
+                  }}
+                >
+                  まとめる
+                </ToggleButton>
                 <select
                   aria-label="表示するレベル"
                   value={minLevel ?? ""}
@@ -541,13 +568,13 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
                     末尾を表示
                   </ToggleButton>
                 )}
-                <ToggleButton
+                {!grouped && <ToggleButton
                   onClick={() => {
                     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
                   }}
                 >
                   一番下へ
-                </ToggleButton>
+                </ToggleButton>}
               </>
             )}
           </>
@@ -559,11 +586,19 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
       </div>
       {truncated && !showTable && (
         <div className="px-3 py-1.5 text-xs shrink-0" style={{ color: "var(--accent)", borderBottom: "1px solid var(--border)" }}>
-          ファイルが大きいため、{fromMiddle ? "末尾の約 5 MB" : "先頭 5 MB"} だけを表示しています
+          ファイルが大きいため、{fromMiddle ? "末尾の約 5 MB" : "先頭 5 MB"} だけを表示しています{showGroups && "。件数と時刻も、この範囲だけのものです"}
         </div>
       )}
       {showTable ? (
         <CsvViewer tabId={tabId} filePath={filePath} isActive={isActive} reloadCount={reloadCount} embedded />
+      ) : showGroups ? (
+        <LogGroups
+          lines={lines ?? []}
+          minLevel={minLevel}
+          numbered={!fromMiddle}
+          levelColor={LEVEL_COLOR}
+          onJump={jumpFromGroup}
+        />
       ) : showTree ? (
         <TreeViewer tabId={tabId} filePath={filePath} text={raw} isActive={isActive} />
       ) : (
