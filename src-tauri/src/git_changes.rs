@@ -147,7 +147,7 @@ impl Repo {
         let index = dir.0.join("index");
         let original = self.root.join(self.git_path("index")?);
         if original.exists() {
-            fs::copy(&original, &index).map_err(|e| e.to_string())?;
+            copy_with_time(&original, &index).map_err(|e| e.to_string())?;
         }
         let objects = dir.0.join("objects");
         fs::create_dir_all(&objects).map_err(|e| e.to_string())?;
@@ -290,6 +290,17 @@ impl Repo {
         }
         read_within(&file, limit).map(Some)
     }
+}
+
+/// 更新日時も写す。git は索引の更新日時を見て、直後に書き換わったファイルを読み直すか決めているため、
+/// 日時が新しくなると、大きさの変わらない変更を見落とす
+fn copy_with_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::copy(from, to)?;
+    let modified = fs::metadata(from)?.modified()?;
+    fs::File::options()
+        .write(true)
+        .open(to)?
+        .set_modified(modified)
 }
 
 /// NUL で区切られた文字の並び
@@ -605,6 +616,21 @@ mod tests {
             .diff("none.txt", None)
             .unwrap_err()
             .contains("もうありません"));
+    }
+
+    #[test]
+    fn notices_a_change_of_the_same_size_right_after_a_commit() {
+        let repo = Fixture::new();
+        for i in 0..5 {
+            repo.write("a.txt", "a\n");
+            repo.write("b.txt", &format!("{i}\n"));
+            repo.commit();
+            repo.write("a.txt", "b\n");
+            repo.write("new.txt", "n\n");
+            let paths: Vec<_> = repo.list("").into_iter().map(|c| c.1).collect();
+            assert_eq!(paths, ["a.txt", "new.txt"]);
+            fs::remove_file(repo.0 .0.join("new.txt")).unwrap();
+        }
     }
 
     #[test]

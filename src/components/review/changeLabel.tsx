@@ -18,7 +18,7 @@ const HINTS: Record<FileChange, string> = {
 export function ChangeBadge({ change }: { change: FileChange }) {
   const { label, color } = CHANGES[change];
   return (
-    <span title={HINTS[change]} className="shrink-0 w-9 text-center text-[0.714rem] rounded" style={{ color, border: `1px solid ${color}` }}>
+    <span title={HINTS[change]} className="shrink-0 w-10 whitespace-nowrap text-center text-[0.714rem] rounded" style={{ color, border: `1px solid ${color}` }}>
       {label}
     </span>
   );
