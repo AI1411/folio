@@ -1,10 +1,13 @@
 import { create } from "zustand";
 import type { TreeView } from "../lib/dataTree";
 
+/** テキストの代わりに見せる形 */
+export type DataView = "tree" | "table";
+
 export interface TreeTabState {
-  /** テキストの代わりにツリーを表示しているか */
-  shown: boolean;
-  /** ツリーに切り替えた時点の searchStore.jumpSeq。それより後の移動だけがテキスト表示に戻す */
+  /** null ならテキストのまま */
+  shown: DataView | null;
+  /** ツリーや表に切り替えた時点の searchStore.jumpSeq。それより後の移動だけがテキスト表示に戻す */
   shownAtJump: number;
   view: TreeView;
   selectedId: string | null;
@@ -13,7 +16,7 @@ export interface TreeTabState {
 
 interface TreeStore {
   tabs: Record<string, TreeTabState>;
-  setShown: (tabId: string, shown: boolean, jumpSeq?: number) => void;
+  setShown: (tabId: string, shown: DataView | null, jumpSeq?: number) => void;
   toggle: (tabId: string, id: string, open: boolean) => void;
   openAll: (tabId: string) => void;
   closeAll: (tabId: string) => void;
@@ -28,7 +31,7 @@ interface TreeStore {
 const DEFAULT_DEPTH = 2;
 
 export const defaultTreeTab: TreeTabState = {
-  shown: false,
+  shown: null,
   shownAtJump: 0,
   view: { defaultDepth: DEFAULT_DEPTH, overrides: {} },
   selectedId: null,

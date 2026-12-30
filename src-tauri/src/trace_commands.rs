@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::csv_commands::CsvCache;
+use crate::json_table;
 use crate::number_trace::{parse_target, trace, Candidate, Condition, Context, Rounding, Test};
 use crate::sql_commands::{
     row_id_name, sql_identifier, Engine, LoadedTable, SqlColumn, SqlFile, SqlFileError, SqlState,
@@ -127,6 +128,8 @@ fn trace_in(
     let target = parse_target(text)?;
     let context = Context::new(before, after);
     let mut errors = engine.take_errors();
+    // 設定ファイルなど、表でない JSON を開いているのは普通のことなので知らせない
+    errors.retain(|e| !json_table::is_json(&e.path));
     let mut found: Vec<(f64, TraceCandidate)> = Vec::new();
     for index in 0..engine.table_count() {
         let loaded = match engine.read_table(index, cache) {

@@ -49,7 +49,7 @@ export function SqlTableList({ onInsert }: { onInsert: (text: string) => void })
     >
       {tables.length === 0 && fileErrors.length === 0 && (
         <div className="px-3 py-2 text-xs leading-relaxed" style={muted}>
-          CSV、TSV、Excel、SQLite のファイルを開くと、ここに表として並びます。
+          CSV、TSV、Excel、JSON、SQLite のファイルを開くと、ここに表として並びます。
         </div>
       )}
       {tables.map((table) => {

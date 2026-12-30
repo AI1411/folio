@@ -24,6 +24,8 @@ export interface CsvMeta {
   encoding: string;
   delimiter: string;
   headers: string[];
+  /** 読めずに除いた行の数など、表と一緒に知らせること */
+  note?: string;
 }
 
 // Rust の CsvData に対応

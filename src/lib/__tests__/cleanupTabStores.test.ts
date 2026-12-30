@@ -19,7 +19,7 @@ describe("cleanupTabStores", () => {
     usePdfStore.getState().initTab("t1");
     useXlsxStore.getState().initTab("t1");
     useMarkdownStore.getState().initTab("t1");
-    useTreeStore.getState().setShown("t1", true);
+    useTreeStore.getState().setShown("t1", "tree");
 
     cleanupTabStores("t1");
 

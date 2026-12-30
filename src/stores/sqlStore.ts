@@ -9,6 +9,7 @@ import {
   type SqlFile,
 } from "../lib/sqlCommands";
 import { csvDelimiter } from "../lib/csvDelimiter";
+import { isJsonTablePath } from "../lib/textFormats";
 import { useSqliteStore } from "./sqliteStore";
 import { useTabStore, type Tab } from "./tabStore";
 import { useXlsxStore } from "./xlsxStore";
@@ -46,6 +47,7 @@ interface SqlState {
 }
 
 export function isTableTab(tab: Tab): boolean {
+  if (tab.format === "text") return isJsonTablePath(tab.filePath);
   return tab.format !== undefined && ["csv", "tsv", "xlsx", "sqlite"].includes(tab.format);
 }
 
