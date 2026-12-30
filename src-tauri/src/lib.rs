@@ -18,6 +18,7 @@ mod number_trace;
 pub mod pdf_commands;
 pub mod persistence_commands;
 pub mod read_marks_commands;
+mod schema_commands;
 pub mod search_commands;
 pub mod sql_commands;
 pub mod sqlite_commands;
@@ -276,6 +277,7 @@ pub fn run() {
             search_commands::search_file,
             search_commands::find_value,
             sql_commands::sql_tables,
+            schema_commands::read_schema,
             sql_commands::sql_columns,
             sql_commands::run_sql,
             sql_commands::export_sql,
