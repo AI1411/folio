@@ -75,9 +75,9 @@ tasks:
       - pnpm tauri icon {{.CLI_ARGS}}
 
   changelog:
-    desc: 次のリリースに入る変更点をプレビュー（git-cliff --unreleased）
+    desc: 次のリリースに入る変更点をプレビュー
     cmds:
-      - pnpm dlx git-cliff@latest --unreleased --config cliff.toml
+      - node scripts/changelog.mjs
 
   bump:patch:
     desc: "patch バージョンを上げて commit + tag（例: 0.1.2 -> 0.1.3）"
