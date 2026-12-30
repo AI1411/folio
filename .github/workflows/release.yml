@@ -101,13 +101,13 @@ jobs:
           git rev-parse --verify "refs/tags/$TAG"
 
       - name: Generate changelog
-        id: git-cliff
+        id: changelog
         run: |
-          CHANGELOG=$(pnpm dlx git-cliff@latest --latest --config cliff.toml)
+          CHANGELOG=$(node scripts/changelog.mjs "$TAG")
           {
-            echo "content<<GITCLIFF_EOF"
-            echo "${CHANGELOG:-内部の変更のみです。}"
-            echo "GITCLIFF_EOF"
+            echo "content<<CHANGELOG_EOF"
+            echo "$CHANGELOG"
+            echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
 
       # 前回の実行が途中で失敗すると、同じ番号の下書きが残る
@@ -138,7 +138,7 @@ jobs:
           releaseBody: |
             ## Folio ${{ env.TAG }}
 
-            ${{ steps.git-cliff.outputs.content }}
+            ${{ steps.changelog.outputs.content }}
 
             ### インストール方法
             1. `Folio_*_aarch64.dmg` をダウンロード

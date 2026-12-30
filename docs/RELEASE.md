@@ -8,7 +8,7 @@
 PR を main にマージ
   → CI（ci.yml）が main で通る
   → release.yml が起動
-     1. 前回のタグからのコミットを見て、次の番号を決める（公開するものが無ければここで終わる）
+     1. 前回のタグの後にマージした PR を見て、次の番号を決める（公開するものが無ければここで終わる）
      2. バージョンを書き換えて、macOS (aarch64) 向けにビルドする
      3. GitHub Release を下書きで作り、.dmg / .app.tar.gz / .sig / latest.json を載せる
      4. ファイルが揃っていることを確かめて、タグを push し、公開する
@@ -23,7 +23,9 @@ PR を main にマージ
 
 ## 番号の決まり方
 
-squash マージのコミットの題名（PR のタイトル）で決まります。前回のタグからのコミットのうち、いちばん大きいものを使います。
+PR のタイトルで決まります。前回のタグの後に main に入ったもののうち、いちばん大きいものを使います。
+
+普通のマージ（マージコミット）でも、squash でも同じです。PR の途中のコミットの題名は、番号にもチェンジログにも影響しません。マージコミットの場合は、GitHub が本文に入れる PR のタイトルを読みます。マージするときに本文を消すと、公開されません。main に直接 push したコミットは、その題名で判定します。
 
 | 題名 | 上がる番号 | 例 |
 |---|---|---|
@@ -67,11 +69,11 @@ task release:major   # 0.1.2 -> 1.0.0
 
 push の前に確かめたいときは、`task bump:patch` と `task push` を分けて実行してください。
 
-## チェンジログに載る / 載らないコミット
+## チェンジログに載る / 載らない変更
 
-`cliff.toml` の `commit_parsers` が判定。
+PR のタイトルの種類で決まります（`scripts/version.mjs` の `changelog`）。
 
-| commit type | 扱い |
+| 種類 | 扱い |
 |---|---|
 | `feat:` | ### 新機能 |
 | `fix:` | ### バグ修正 |
@@ -123,19 +125,18 @@ git tag -d vX.Y.Z                   # ローカルも削除
 ローカルで同じ出力を再現するには:
 
 ```bash
-task changelog
-# または
-pnpm dlx git-cliff --unreleased --config cliff.toml
+task changelog                        # まだ公開していない変更点
+node scripts/changelog.mjs vX.Y.Z     # 公開したタグの変更点
 ```
 
-テンプレートやグループ分けを変更するときは `cliff.toml` を編集してから改めて `task changelog` で確認。
+テンプレートやグループ分けを変えるときは、`scripts/version.mjs` の `changelog` を編集します。
 
 ## 関連ファイル
 
 - `Taskfile.yml` — ローカルの release ラッパー
-- `scripts/version.mjs` — 番号の決め方と、4 ファイルのバージョンの書き換え
+- `scripts/version.mjs` — 番号の決め方、チェンジログの分け方と、4 ファイルのバージョンの書き換え
 - `scripts/release-prepare.sh` / `scripts/release-sync-main.sh` — 自動リリースの準備と、main への反映
 - `scripts/bump-version.mjs` — 手でリリースするときの検査、commit + tag
-- `cliff.toml` — git-cliff のコミット分類ルールとテンプレート
+- `scripts/changelog.mjs` — チェンジログの出力
 - `.github/workflows/release.yml` — main の CI の完了と、タグの push で起動する
 - `src-tauri/tauri.conf.json` — `bundle.icon` 参照の設定

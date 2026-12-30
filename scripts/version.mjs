@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,6 +22,52 @@ export function bumpVersion(version, level) {
   if (level === "minor") return `${major}.${minor + 1}.0`;
   if (level === "patch") return `${major}.${minor}.${patch + 1}`;
   throw new Error(`不明なレベルです: ${level}`);
+}
+
+/**
+ * main に入った変更 1 件の題名と本文。GitHub のマージコミットは、題名が
+ * 「Merge pull request #12 from …」で、本文に PR のタイトルが入る。
+ */
+export function mergedChange(message) {
+  const m = /^Merge pull request (#\d+) from .*\n+([^\n]+)([\s\S]*)$/.exec(
+    message.trim()
+  );
+  return m ? `${m[2]} (${m[1]})${m[3]}` : message.trim();
+}
+
+/**
+ * from より後に main に入った変更。マージした PR は 1 件と数え、途中のコミットは見ない。
+ * 途中のコミットの題名で番号が上がったり、公開されたりするのを防ぐため。
+ */
+export function changesSince(from, to = "HEAD", cwd = ".") {
+  return execFileSync(
+    "git",
+    ["log", "--first-parent", "--format=%B%x00", `${from}..${to}`],
+    { cwd, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }
+  )
+    .split("\0")
+    .filter((m) => m.trim())
+    .map(mergedChange);
+}
+
+const SECTIONS = [
+  ["feat", "新機能"],
+  ["fix", "バグ修正"],
+  ["perf", "パフォーマンス"],
+];
+
+/** 変更点の一覧。載せるものが無ければ空の文字 */
+export function changelog(messages) {
+  const found = messages.flatMap((message) => {
+    const m = /^([a-z]+)(?:\(([^)]*)\))?!?:\s+(.+)/i.exec(message);
+    return m ? [{ type: m[1].toLowerCase(), scope: m[2], text: m[3] }] : [];
+  });
+  return SECTIONS.flatMap(([type, title]) => {
+    const lines = found
+      .filter((c) => c.type === type)
+      .map(({ scope, text }) => `- ${scope ? `**${scope}:** ` : ""}${text}`);
+    return lines.length ? [`### ${title}\n${lines.join("\n")}`] : [];
+  }).join("\n\n");
 }
 
 /** コミット 1 件が求める上げ幅。リリースが要らない種類（docs や ci など）は null。 */
