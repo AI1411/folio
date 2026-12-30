@@ -443,6 +443,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       const fileName = filePath.split(/[\\/]/).pop() ?? "";
       return csvCopyTable(tabState?.data?.headers ?? [], rows, fileName.replace(/\.[^.]+$/, ""));
     },
+    valueAt: (row, col) => displayRows[row]?.[col],
     filterItems: (row, col) => {
       const value = displayRows[row]?.[col];
       if (!tabState?.data || value === undefined) return [];

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { valueItems } from "../../lib/valueItems";
+import { decodableAt } from "../../lib/decodeValue";
 import { copyText } from "../../lib/clipboard";
 import { pickPassage, type Passage } from "../../lib/passage";
 import { linkAtPoint, type PathLink } from "../../lib/pathLinks";
@@ -8,7 +10,7 @@ import { useTabStore } from "../../stores/tabStore";
 import { showError, showInfo } from "../../stores/toastStore";
 import { useCommentStore } from "../../stores/commentStore";
 import { useNumberTraceStore } from "../../stores/numberTraceStore";
-import { ContextMenu } from "../ContextMenu";
+import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 
 /** 数字の出どころを探す。表を開いていなければ、その旨を知らせる */
 export function traceFrom(picked: PickedNumber | null): void {
@@ -25,7 +27,7 @@ const linkLabel = ({ text }: PathLink) => (text.length > 48 ? `…${text.slice(-
 
 /** 文書の中の数字や、選んだ文章を右クリックしたときのメニュー */
 export function useNumberMenu(openLink: (link: PathLink) => void) {
-  const [menu, setMenu] = useState<{ x: number; y: number; picked: PickedNumber | null; passage: Passage | null; link: PathLink | null; copy: string } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; picked: PickedNumber | null; passage: Passage | null; link: PathLink | null; copy: string; values: ContextMenuItem[] } | null>(null);
 
   const onContextMenu = (e: React.MouseEvent) => {
     if (e.defaultPrevented) return;
@@ -39,9 +41,11 @@ export function useNumberMenu(openLink: (link: PathLink) => void) {
     const picked = selected ? pickSelectedNumber() : pickNumberAt(e.clientX, e.clientY);
     const passage = pickPassage(tab);
     const link = selected ? null : linkAtPoint(e.target as Element, e.clientX, e.clientY);
-    if (!picked && !passage && !link) return;
+    const value = selected || (link ? "" : (decodableAt(e.clientX, e.clientY) ?? ""));
+    const values = valueItems(value);
+    if (!picked && !passage && !link && values.length === 0) return;
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, picked, passage, link, copy: selected || link?.text || picked?.text || "" });
+    setMenu({ x: e.clientX, y: e.clientY, picked, passage, link, copy: selected || link?.text || picked?.text || value, values });
   };
 
   const numberMenu = menu && (
@@ -56,6 +60,7 @@ export function useNumberMenu(openLink: (link: PathLink) => void) {
         ...(menu.passage
           ? [{ label: "コメントを付ける", onClick: () => useCommentStore.getState().startDraft(menu.passage!) }]
           : []),
+        ...menu.values,
         ...(menu.picked
           ? [{ label: `「${menu.picked.text}」の出どころを探す`, onClick: () => traceFrom(menu.picked) }]
           : []),

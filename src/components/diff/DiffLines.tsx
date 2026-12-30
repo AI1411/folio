@@ -7,6 +7,7 @@ import { isUnresolved } from "../../lib/comments";
 import { useCommentStore } from "../../stores/commentStore";
 import { showError } from "../../stores/toastStore";
 import type { DiffLine } from "../../types";
+import { valueItems } from "../../lib/valueItems";
 import { ContextMenu } from "../ContextMenu";
 
 const BACKGROUND = {
@@ -205,6 +206,7 @@ export function DiffLines({ lines, places, rightName }: { lines: DiffLine[]; pla
           onClose={() => setMenu(null)}
           items={[
             { label: "コメントを付ける", onClick: () => useCommentStore.getState().startDraft(menu.passage) },
+            ...valueItems(menu.passage.quote),
             {
               label: "コピー",
               onClick: () => {

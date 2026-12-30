@@ -8,6 +8,7 @@ import { useSearchStore } from "../../stores/searchStore";
 import { useZoomScale } from "../../stores/settingsStore";
 import { showError, showInfo } from "../../stores/toastStore";
 import { defaultTreeTab, useTreeStore } from "../../stores/treeStore";
+import { valueItems } from "../../lib/valueItems";
 import { ContextMenu } from "../ContextMenu";
 
 interface Props {
@@ -270,6 +271,7 @@ function Tree({ tabId, roots, isActive }: { tabId: string; roots: DataRoot[]; is
               disabled: menu.row.node.scalar === null,
               onClick: () => void copy(menu.row.node.scalar ?? ""),
             },
+            ...valueItems(menu.row.node.scalar ?? ""),
           ]}
         />
       )}
