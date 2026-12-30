@@ -3,9 +3,21 @@ import { useMarkdownStore } from "../stores/markdownStore";
 import type { Tab } from "../stores/tabStore";
 import { linesOf } from "./unreadBlocks";
 
-/** コメントを付ける場所。行は 1 始まりで、to の行も含む。none は、整形した JSON など元の行が分からないとき */
+/**
+ * コメントを付ける場所。行は 1 始まりで、to の行も含む。old_lines は、差分で見た、変わる前の内容の行。
+ * none は、整形した JSON など元の行が分からないとき
+ */
 export type PassagePlace =
   | { kind: "lines"; from: number; to: number }
+  | {
+      kind: "old_lines";
+      from: number;
+      to: number;
+      /** どの版の行か。「前回のコミット (abc1234)」など */
+      base: string;
+      /** 名前が変わったファイルの、変わる前のパス */
+      path: string | null;
+    }
   | { kind: "page"; page: number }
   | { kind: "none" };
 
@@ -47,8 +59,56 @@ function previewPlace(root: Element, range: Range): PassagePlace {
   return to > 0 ? { kind: "lines", from, to: Math.max(from, to) } : { kind: "none" };
 }
 
+/** 差分のどちら側のどのファイルを見せているか。DiffLines が data 属性に書き、pickDiffPassage が読む */
+export interface DiffPlaces {
+  /** 右側の、今のファイル */
+  path: string;
+  /** 左側が別のファイルなら、そのパス。前回のコミットなら null */
+  otherPath: string | null;
+  /** 左側の名前 */
+  base: string;
+  /** 名前が変わったファイルの、変わる前のパス */
+  oldPath: string | null;
+}
+
+/** 並べた差分で選択している行。片側だけを対象にする */
+function pickDiffPassage(range: Range): Passage | null {
+  const start = range.startContainer;
+  const from = start instanceof Element ? start : start.parentElement;
+  const view = from?.closest<HTMLElement>(".diff-lines[data-places]");
+  if (!view || view.closest('[aria-hidden="true"]')) return null;
+  const side = from!.closest<HTMLElement>("[data-side]")?.dataset.side ?? view.dataset.selecting;
+  if (!side) return null;
+  const rows = [...view.querySelectorAll<HTMLElement>(`[data-side="${side}"][data-line]`)].flatMap((row) => {
+    const text = row.querySelector("[data-line-text]");
+    if (!text || !range.intersectsNode(text)) return [];
+    const part = document.createRange();
+    part.selectNodeContents(text);
+    if (part.comparePoint(range.startContainer, range.startOffset) === 0) part.setStart(range.startContainer, range.startOffset);
+    if (part.comparePoint(range.endContainer, range.endOffset) === 0) part.setEnd(range.endContainer, range.endOffset);
+    return [{ line: Number(row.dataset.line), text: part.toString() }];
+  });
+  while (rows.length > 0 && !rows[0].text.trim()) rows.shift();
+  while (rows.length > 0 && !rows[rows.length - 1].text.trim()) rows.pop();
+  if (rows.length === 0) return null;
+  // 畳んである行は、選択した範囲に入っていても引用には出ない
+  const quote = rows
+    .flatMap(({ line, text }, i) => (i > 0 && line !== rows[i - 1].line + 1 ? ["…", text] : [text]))
+    .join("\n");
+  const span = { from: rows[0].line, to: rows[rows.length - 1].line };
+  const { path, otherPath, base, oldPath } = JSON.parse(view.dataset.places!) as DiffPlaces;
+  if (side === "right") return { filePath: path, quote, source: null, place: { kind: "lines", ...span } };
+  if (otherPath !== null) return { filePath: otherPath, quote, source: null, place: { kind: "lines", ...span } };
+  return { filePath: path, quote, source: null, place: { kind: "old_lines", ...span, base, path: oldPath } };
+}
+
 /** 表示中のタブで選択している文章。コメントを付けられる形式でないか、何も選んでいなければ null */
 export function pickPassage(tab: Tab | undefined): Passage | null {
+  const chosen = window.getSelection();
+  if (chosen && !chosen.isCollapsed && chosen.rangeCount > 0) {
+    const inDiff = pickDiffPassage(chosen.getRangeAt(0));
+    if (inDiff) return inDiff;
+  }
   if (!tab) return null;
   const view = document.querySelector(`[data-tab-view="${CSS.escape(tab.id)}"]`);
   if (!view) return null;

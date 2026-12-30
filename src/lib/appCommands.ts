@@ -19,6 +19,9 @@ export const SHORTCUT_COMMANDS: AppCommand[] = [
   { label: "検索", words: "find search", combo: "cmd+f" },
   { label: "フォルダ内を検索", words: "find search grep", combo: "cmd+shift+f" },
   { label: "前回のコミットとの差分", words: "diff git 比較", combo: "cmd+shift+d" },
+  { label: "コミットしていない変更の一覧", words: "review git changes レビュー 差分", combo: "cmd+shift+r" },
+  { label: "次の変更ファイル", words: "review next レビュー 差分", combo: "cmd+alt+arrowdown" },
+  { label: "前の変更ファイル", words: "review previous レビュー 差分", combo: "cmd+alt+arrowup" },
   { label: "表への SQL", words: "query クエリ 集計", combo: "cmd+shift+e" },
   { label: "選んだ数字の出どころを探す", words: "trace 逆引き 集計", combo: "cmd+shift+l" },
   { label: "選んだ文章にコメントを付ける", words: "comment 一覧", combo: "cmd+shift+m" },
@@ -35,7 +38,8 @@ const SYMBOLS: Record<string, string> = { cmd: "⌘", shift: "⇧", ctrl: "⌃",
 export function comboLabel(combo: string): string {
   const plus = combo.endsWith("++");
   const parts = (plus ? combo.slice(0, -2) : combo).split("+");
-  const key = plus ? "+" : parts.pop()!;
+  const name = plus ? "+" : parts.pop()!;
+  const key = { arrowup: "↑", arrowdown: "↓" }[name] ?? name;
   const modifiers = ["ctrl", "alt", "shift", "cmd"].filter((m) => parts.includes(m)).map((m) => SYMBOLS[m]);
   return `${modifiers.join("")}${key.toUpperCase()}`;
 }

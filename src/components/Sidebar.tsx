@@ -5,12 +5,16 @@ import { useFolderStore, visibleRows } from "../stores/folderStore";
 import { useTabStore } from "../stores/tabStore";
 import { SIDEBAR_MAX, SIDEBAR_MIN, useSettingsStore } from "../stores/settingsStore";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { ChangesPanel } from "./review/ChangesPanel";
 import { FolderSearchPanel, type OpenHit } from "./FolderSearchPanel";
 
 /** フォルダの中身が変わっていないかを確かめる間隔 (ミリ秒) */
 const REFRESH_MS = 1500;
 
-export type SidebarMode = "files" | "search";
+export type SidebarMode = "files" | "search" | "changes";
+
+const plainStyle = { border: "1px solid var(--border)", color: "var(--text-secondary)" };
+const pressedStyle = { border: "1px solid var(--accent)", color: "var(--accent)" };
 
 interface SidebarProps {
   isOpen: boolean;
@@ -120,7 +124,7 @@ export function Sidebar({
       style={{
         backgroundColor: "var(--sidebar-bg)",
         borderColor: "var(--border-color)",
-        width: dragWidth ?? savedWidth ?? (mode === "search" ? "20rem" : "15rem"),
+        width: dragWidth ?? savedWidth ?? (mode === "files" ? "15rem" : "20rem"),
         maxWidth: "60vw",
       }}
     >
@@ -138,14 +142,19 @@ export function Sidebar({
           {root ? baseName(root) : "ファイル"}
         </span>
         <button
+          aria-pressed={mode === "changes"}
+          onClick={() => onModeChange?.(mode === "changes" ? "files" : "changes")}
+          className="text-xs px-1.5 h-5 rounded shrink-0"
+          style={mode === "changes" ? pressedStyle : plainStyle}
+          title="コミットしていない変更の一覧 (⇧⌘R)"
+        >
+          変更
+        </button>
+        <button
           aria-pressed={mode === "search"}
           onClick={() => onModeChange?.(mode === "search" ? "files" : "search")}
           className="text-xs px-1.5 h-5 rounded shrink-0"
-          style={
-            mode === "search"
-              ? { border: "1px solid var(--accent)", color: "var(--accent)" }
-              : { border: "1px solid var(--border)", color: "var(--text-secondary)" }
-          }
+          style={mode === "search" ? pressedStyle : plainStyle}
           title="フォルダ内を検索 (⇧⌘F)"
         >
           検索
@@ -153,7 +162,7 @@ export function Sidebar({
         <button
           onClick={onPickFolder}
           className="text-xs px-1.5 h-5 rounded shrink-0"
-          style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}
+          style={plainStyle}
           title="フォルダを開く (⇧⌘O)"
         >
           フォルダ…
@@ -162,6 +171,7 @@ export function Sidebar({
       {mode === "search" && (
         <FolderSearchPanel root={root} focusSeq={searchFocusSeq} onOpenHit={(...args) => onOpenHit?.(...args)} />
       )}
+      {mode === "changes" && <ChangesPanel root={root} onOpenFile={onOpenFile} />}
       {mode === "files" && <div
         role="tree"
         tabIndex={0}

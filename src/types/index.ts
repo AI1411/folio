@@ -457,6 +457,29 @@ export interface TableDiff {
   rows: { change: ChangeKind; number: number; cells: { value: string; before?: string }[] }[];
 }
 
+/** 未コミットの変更の種類 (Rust の git_changes.rs に対応)。untracked は、まだ Git に加えていないファイル */
+export type FileChange = "modified" | "added" | "deleted" | "renamed" | "untracked";
+
+export interface ChangedFile {
+  /** 開いているフォルダからの相対パス */
+  path: string;
+  /** 名前が変わったときの、変わる前の相対パス */
+  from: string | null;
+  change: FileChange;
+  /** 増減の行数。文字のファイルでなければ null */
+  added: number | null;
+  removed: number | null;
+  /** 中身が変わると変わる文字 */
+  stamp: string;
+}
+
+export interface ChangeList {
+  /** 比べる相手のコミットの短い名前。まだコミットが無ければ null */
+  commit: string | null;
+  files: ChangedFile[];
+  truncated: boolean;
+}
+
 export type DiffResult =
   | { kind: "text"; base: string; lines: DiffLine[] }
   | { kind: "table"; base: string; table: TableDiff };

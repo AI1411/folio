@@ -383,6 +383,12 @@ mark[data-current] { background-color: #f59e0b; }
   font-size: 0.893rem;
   line-height: 1.6;
 }
+/* 左右をまたいで選択されないよう、押した側だけを選択できるようにする */
+.diff-lines[data-selecting="left"] [data-side="right"],
+.diff-lines[data-selecting="right"] [data-side="left"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
 
 /* 絞り込みで隠した行。行の番号と選択範囲が元のファイルとずれないよう、改行だけを残す */
 .text-viewer .line[data-filtered] { display: none; }
@@ -426,6 +432,7 @@ mark[data-current] { background-color: #f59e0b; }
 
 /* コメントを付けた行 */
 .text-viewer .line[data-commented],
+.diff-lines [data-commented] [data-line-text],
 .markdown-body [data-commented]:nth-child(n) {
   background-color: color-mix(in srgb, var(--info) 16%, transparent);
 }
