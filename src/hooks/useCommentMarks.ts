@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import { isUnresolved } from "../lib/comments";
 import { linesOf } from "../lib/unreadBlocks";
 import { useCommentStore } from "../stores/commentStore";
 import { useTabStore } from "../stores/tabStore";
@@ -37,7 +38,7 @@ export function useCommentMarks(areaRef: RefObject<HTMLElement | null>): void {
     const root = areaRef.current?.querySelector(`[data-tab-view="${activeTabId}"]`);
     const path = useTabStore.getState().tabs.find((t) => t.id === activeTabId)?.filePath;
     if (!root) return;
-    const spans = comments.flatMap(({ filePath, place, stale }) =>
+    const spans = comments.filter(isUnresolved).flatMap(({ filePath, place, stale }) =>
       filePath === path && place.kind === "lines" && !stale ? [place] : []
     );
     if (spans.length === 0) return;

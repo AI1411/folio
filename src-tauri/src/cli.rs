@@ -17,6 +17,7 @@ use std::time::{Duration, SystemTime};
 use crate::text_commands::TEXT_EXTENSIONS;
 
 pub const COMMAND_NAME: &str = "folio";
+const MCP_COMMAND: &str = "mcp";
 
 const HELP: &str = "\
 使い方:
@@ -24,6 +25,7 @@ const HELP: &str = "\
   folio <ファイル>[:行] ...  ファイルを開き、指定した行へ移動する
   folio <フォルダ>           フォルダをサイドバーに開く
   <コマンド> | folio -       コマンドの出力を開く。続いている間は、届くたびに表示する
+  folio mcp                  AI エージェントから使う MCP サーバーとして動く
 
 オプション:
   -t, --type <拡張子>  標準入力の形式を指定する (例: csv)。省略すると内容から判定する
@@ -81,10 +83,13 @@ enum Target {
     Path(OsString),
 }
 
-/// `folio` という名前で起動されたなら、その引数を返す
+/// `folio` という名前か、`mcp` だけを付けて起動されたなら、その引数を返す。
+/// エージェントには、`folio` コマンドを入れていなくても使えるよう、アプリ本体のパスを登録する
 pub fn command_args(mut args: impl Iterator<Item = OsString>) -> Option<Vec<OsString>> {
     let program = args.next()?;
-    (Path::new(&program).file_name() == Some(OsStr::new(COMMAND_NAME))).then(|| args.collect())
+    let args: Vec<OsString> = args.collect();
+    let named = Path::new(&program).file_name() == Some(OsStr::new(COMMAND_NAME));
+    (named || args == [MCP_COMMAND]).then_some(args)
 }
 
 /// コマンドを実行し、終了コードを返す
@@ -99,6 +104,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
 }
 
 fn execute(args: Vec<OsString>) -> Result<(), String> {
+    if args == [MCP_COMMAND] {
+        return crate::mcp::run();
+    }
     let (targets, stdin_type) = match parse_args(args)? {
         Action::Help => {
             let _ = io::stdout().write_all(HELP.as_bytes());
@@ -211,7 +219,7 @@ fn parse_type(value: &str) -> Result<String, String> {
     Ok(ext.to_ascii_lowercase())
 }
 
-fn resolve_path(arg: &OsStr) -> Result<OpenRequest, String> {
+pub(crate) fn resolve_path(arg: &OsStr) -> Result<OpenRequest, String> {
     let shown = arg.to_string_lossy();
     let (path, line) = locate(arg).ok_or_else(|| format!("見つかりません: {shown}"))?;
     let path = absolute(&path).map_err(|e| format!("{shown}: {e}"))?;

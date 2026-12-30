@@ -62,6 +62,8 @@ import { useTraceStore } from "./stores/traceStore";
 import { isComparable, useDiffStore } from "./stores/diffStore";
 import { DiffMenu } from "./components/diff/DiffMenu";
 import { useReviewStore } from "./stores/reviewStore";
+import { useAgentBridge } from "./hooks/useAgentBridge";
+import { isUnresolved } from "./lib/comments";
 import { useReviewPolling } from "./hooks/useReviewPolling";
 import { useImageStore } from "./stores/imageStore";
 import "./App.css";
@@ -143,6 +145,13 @@ async function openAndShow(path: string): Promise<boolean> {
 /** ファイルを開き、line (0 始まり) があればその行へ移動する */
 async function openAtLine(path: string, line: number | null): Promise<void> {
   if ((await openAndShow(path)) && line !== null) useSearchStore.getState().goToLine(path, line);
+}
+
+/** AI エージェントに頼まれたファイルを開く。line は 1 始まり */
+async function openForAgent(path: string, line: number | null): Promise<boolean> {
+  if (!(await openAndShow(path))) return false;
+  if (line !== null && canGoToLine(path)) useSearchStore.getState().goToLine(path, line - 1);
+  return true;
 }
 
 /** コメントを付けたファイルを開き、その箇所へ移動する */
@@ -259,7 +268,8 @@ function App() {
   const canCompare = useTabStore((state) => isComparable(state.tabs.find((t) => t.id === state.activeTabId)));
   const [diffMenu, setDiffMenu] = useState<{ x: number; y: number } | null>(null);
   const commentsOpen = useCommentStore((state) => state.isOpen);
-  const commentCount = useCommentStore((state) => state.comments.length);
+  const hasComments = useCommentStore((state) => state.comments.length > 0);
+  const commentCount = useCommentStore((state) => state.comments.filter(isUnresolved).length);
   const hasTable = useTabStore((state) => state.tabs.some(isTableTab));
   const batchOpen = useImageStore((state) => state.batchPaths !== null);
   const openTabIds = useTabStore((state) => state.tabs.map((t) => t.id).join("\n"));
@@ -295,14 +305,19 @@ function App() {
 
   // 起動時に、ディスクから設定と最近のファイルを読み込み、前回開いていたものを開き直す
   const startupRef = useRef<Promise<void> | null>(null);
+  const [ready, setReady] = useState(false);
+  useAgentBridge(ready, openForAgent);
   useEffect(() => {
     void useRecentFilesStore.getState().loadFromDisk();
-    void useCommentStore.getState().loadFromDisk();
+    const comments = useCommentStore.getState().loadFromDisk();
     startupRef.current ??= useSettingsStore.getState().loadFromDisk().then(restoreSession);
     let stop: (() => void) | undefined;
     let cancelled = false;
     void startupRef.current.then(() => {
       if (!cancelled) stop = startSavingSession();
+    });
+    void Promise.all([comments, startupRef.current]).then(() => {
+      if (!cancelled) setReady(true);
     });
     return () => {
       cancelled = true;
@@ -594,7 +609,7 @@ function App() {
         onSqlClick={hasTable || sqlOpen ? toggleSqlPanel : undefined}
         onDiffClick={canCompare ? (x, y) => setDiffMenu({ x, y }) : undefined}
         onCommentsClick={
-          commentCount > 0 || commentsOpen ? () => useCommentStore.getState().setOpen(!commentsOpen) : undefined
+          hasComments || commentsOpen ? () => useCommentStore.getState().setOpen(!commentsOpen) : undefined
         }
         commentCount={commentCount}
       >

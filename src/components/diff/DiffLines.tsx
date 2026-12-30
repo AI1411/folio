@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { changeStarts, diffWords, foldLines, type TextPart } from "../../lib/diffView";
 import { copyText } from "../../lib/clipboard";
 import { pickPassage, type DiffPlaces, type Passage, type PassagePlace } from "../../lib/passage";
+import { isUnresolved } from "../../lib/comments";
 import { useCommentStore } from "../../stores/commentStore";
 import { showError } from "../../stores/toastStore";
 import type { DiffLine } from "../../types";
@@ -83,7 +84,7 @@ function useCommentedLines({ path, otherPath, base }: DiffPlaces): Commented {
   return useMemo(() => {
     const numbers = (matches: (place: PassagePlace, filePath: string) => boolean) =>
       new Set(
-        comments.flatMap(({ place, filePath, stale }) =>
+        comments.filter(isUnresolved).flatMap(({ place, filePath, stale }) =>
           (place.kind === "lines" || place.kind === "old_lines") && !stale && matches(place, filePath)
             ? Array.from({ length: place.to - place.from + 1 }, (_, i) => place.from + i)
             : []

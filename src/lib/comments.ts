@@ -10,7 +10,11 @@ export interface Comment {
   anchor: string | null;
   /** 付けた行がファイルから無くなり、今の場所が分からない */
   stale: boolean;
+  /** 対応済みなら、AI エージェントが残した、したことの説明。空のこともある */
+  resolved?: { note: string };
 }
+
+export const isUnresolved = (comment: Comment) => !comment.resolved;
 
 const ANCHOR_LINES = 50;
 const QUOTE_LINES = 12;
@@ -120,6 +124,7 @@ export function parseComments(value: unknown): Comment[] {
         place: parsePlace(v.place),
         anchor: typeof anchor === "string" ? anchor : null,
         stale: v.stale === true,
+        ...(isObject(v.resolved) && { resolved: { note: typeof v.resolved.note === "string" ? v.resolved.note : "" } }),
       },
     ];
   });

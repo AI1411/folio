@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod cli;
 pub mod cli_install_commands;
 pub mod csv_commands;
@@ -10,6 +11,7 @@ pub mod image_commands;
 #[cfg(target_os = "macos")]
 mod image_engine;
 pub mod markdown_commands;
+mod mcp;
 mod menu;
 mod number_trace;
 pub mod pdf_commands;
@@ -230,6 +232,7 @@ pub fn run() {
         .manage(file_watcher_commands::WatcherState(std::sync::Mutex::new(
             std::collections::HashMap::new(),
         )))
+        .manage(agent::AgentState::default())
         .manage(csv_commands::CsvCache::default())
         .manage(sql_commands::SqlState::default())
         .manage(sqlite_commands::SqliteState::default())
@@ -241,6 +244,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_file,
             frontend_ready,
+            agent::set_agent_access,
+            agent::agent_reply,
+            agent::agent_command,
             cli_install_commands::is_cli_installed,
             cli_install_commands::install_cli,
             csv_commands::detect_encoding,
@@ -420,6 +426,7 @@ mod tests {
                 "read_marks_commands.rs",
                 include_str!("read_marks_commands.rs"),
             ),
+            ("agent.rs", include_str!("agent.rs")),
             ("diff_commands.rs", include_str!("diff_commands.rs")),
             ("git_changes.rs", include_str!("git_changes.rs")),
             ("image_commands.rs", include_str!("image_commands.rs")),

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { anchorOf, formatPrompt, parseComments, relocate, type Comment } from "../lib/comments";
+import { anchorOf, formatPrompt, isUnresolved, parseComments, relocate, type Comment } from "../lib/comments";
 import { copyText } from "../lib/clipboard";
 import { readMarkdown } from "../lib/markdownCommands";
 import type { Passage } from "../lib/passage";
@@ -24,7 +24,11 @@ interface CommentState {
   addDraft: () => Promise<void>;
   edit: (id: string, body: string) => void;
   remove: (id: string) => void;
+  /** 対応済みにする。その id のコメントが無ければ false */
+  resolve: (id: string, note: string) => boolean;
+  reopen: (id: string) => void;
   clear: () => void;
+  clearResolved: () => void;
   /** ファイルが書き換わっていたら、コメントの行を今の内容に合わせ直す */
   refresh: () => Promise<void>;
   copyAll: () => Promise<void>;
@@ -47,6 +51,14 @@ export const useCommentStore = create<CommentState>((set, get) => {
     invoke("save_app_data", { key: STORAGE_KEY, value: JSON.stringify(comments) }).catch((e) =>
       showError(`コメントを保存できませんでした: ${String(e)}`)
     );
+  };
+
+  const drop = (matches: (comment: Comment) => boolean) => {
+    const removed = get().comments.filter(matches);
+    save(get().comments.filter((c) => !matches(c)));
+    showInfo(`${removed.length} 件のコメントを消しました`, {
+      action: { label: "元に戻す", onClick: () => save([...removed, ...get().comments]) },
+    });
   };
 
   return {
@@ -79,15 +91,17 @@ export const useCommentStore = create<CommentState>((set, get) => {
       save([...get().comments, comment]);
     },
 
-    edit: (id, body) => save(get().comments.map((c) => (c.id === id ? { ...c, body } : c))),
+    // 書き直したら、また対応してもらうものとして扱う
+    edit: (id, body) => save(get().comments.map((c) => (c.id === id ? { ...c, body, resolved: undefined } : c))),
     remove: (id) => save(get().comments.filter((c) => c.id !== id)),
-    clear: () => {
-      const removed = get().comments;
-      save([]);
-      showInfo(`${removed.length} 件のコメントを消しました`, {
-        action: { label: "元に戻す", onClick: () => save([...removed, ...get().comments]) },
-      });
+    resolve: (id, note) => {
+      if (!get().comments.some((c) => c.id === id)) return false;
+      save(get().comments.map((c) => (c.id === id ? { ...c, resolved: { note } } : c)));
+      return true;
     },
+    reopen: (id) => save(get().comments.map((c) => (c.id === id ? { ...c, resolved: undefined } : c))),
+    clear: () => drop(() => true),
+    clearResolved: () => drop((c) => !isUnresolved(c)),
 
     refresh: async () => {
       const paths = [...new Set(get().comments.filter((c) => c.anchor !== null).map((c) => c.filePath))];
@@ -106,7 +120,8 @@ export const useCommentStore = create<CommentState>((set, get) => {
 
     copyAll: async () => {
       await get().refresh();
-      const { comments, clear } = get();
+      const { clear } = get();
+      const comments = get().comments.filter(isUnresolved);
       try {
         await copyText(formatPrompt(comments, useFolderStore.getState().root));
         showInfo(`${comments.length} 件のコメントをコピーしました。AI エージェントに貼り付けて使えます`, {
