@@ -398,21 +398,31 @@ fn change_of(left: Option<usize>, right: Option<usize>) -> ChangeKind {
     }
 }
 
-/// path のあるフォルダで git を実行する
-fn git(path: &Path, args: &[&OsStr]) -> Result<Vec<u8>, String> {
-    let dir = path
-        .parent()
-        .ok_or("ファイルのあるフォルダが分かりません")?;
-    let output = Command::new("git")
+/// dir で動かす git。リポジトリに書き込まず、利用者の環境変数で別のリポジトリを見ないようにする
+pub(crate) fn git_command(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(dir)
-        .args(args)
         .env("LC_ALL", "C")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    command
+}
+
+/// path のあるフォルダで git を実行する
+fn git(path: &Path, args: &[&OsStr]) -> Result<Vec<u8>, String> {
+    let dir = path
+        .parent()
+        .ok_or("ファイルのあるフォルダが分かりません")?;
+    run_git_command(git_command(dir).args(args))
+}
+
+pub(crate) fn run_git_command(command: &mut Command) -> Result<Vec<u8>, String> {
+    let output = command
         .output()
         .map_err(|e| format!("git を実行できません: {e}"))?;
     if output.status.success() {
@@ -444,20 +454,89 @@ fn committed(path: &Path) -> Result<(Vec<u8>, String), String> {
         &path,
         &[OsStr::new("cat-file"), OsStr::new("blob"), &object],
     )?;
+    reject_lfs(&content)?;
+    Ok((content, String::from_utf8_lossy(&commit).trim().to_string()))
+}
+
+pub(crate) fn reject_lfs(content: &[u8]) -> Result<(), String> {
     if content.starts_with(b"version https://git-lfs.github.com/spec/") {
         return Err("Git LFS で管理しているファイルは比べられません".to_string());
     }
-    Ok((content, String::from_utf8_lossy(&commit).trim().to_string()))
+    Ok(())
 }
 
 fn has_extension(path: &str, allowed: &[&str]) -> bool {
     require_extension(Path::new(path), allowed).is_ok()
 }
 
-fn decode(raw: &[u8], limit: u64) -> Result<String, String> {
+/// 表として比べられるファイルか
+pub(crate) fn is_table_path(path: &str) -> bool {
+    has_extension(path, CSV_EXTENSIONS)
+}
+
+pub(crate) fn size_limit(by_table: bool) -> u64 {
+    if by_table {
+        MAX_TABLE_BYTES
+    } else {
+        MAX_TEXT_BYTES
+    }
+}
+
+/// 通常のファイルの中身。上限を超えるものは、読まずに断る
+pub(crate) fn read_within(file: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    if assert_regular_file(file)? > limit {
+        return Err(too_large(limit));
+    }
+    fs::read(file).map_err(|e| e.to_string())
+}
+
+fn too_large(limit: u64) -> String {
+    let mb = limit / 1024 / 1024;
+    format!("大きすぎるため比べられません (最大 {mb} MB)")
+}
+
+/// 比べる片方。path は、表の区切り文字を決めるのに使う
+pub(crate) struct Side<'a> {
+    pub text: String,
+    pub path: &'a str,
+}
+
+/// 表として比べるときの、区切り文字と行の対応に使う列
+#[derive(Default)]
+pub(crate) struct TableOptions {
+    pub delimiter: Option<String>,
+    pub key: Option<String>,
+}
+
+/// table が None なら、文字として比べる
+pub(crate) fn compare(
+    base: String,
+    before: Side,
+    after: Side,
+    table: Option<TableOptions>,
+) -> Result<DiffResult, String> {
+    let Some(TableOptions { delimiter, key }) = table else {
+        return Ok(DiffResult::Text {
+            base,
+            lines: diff_lines(&before.text, &after.text),
+        });
+    };
+    // .tsv は、設定にかかわらずタブ区切りとして読む
+    let parse = |side: Side| {
+        let delimiter = if has_extension(side.path, &["tsv"]) {
+            Some("\t".to_string())
+        } else {
+            delimiter.clone()
+        };
+        Table::parse(side.text, delimiter)
+    };
+    let table = diff_tables(&parse(before)?, &parse(after)?, key.as_deref())?;
+    Ok(DiffResult::Table { base, table })
+}
+
+pub(crate) fn decode(raw: &[u8], limit: u64) -> Result<String, String> {
     if raw.len() as u64 > limit {
-        let mb = limit / 1024 / 1024;
-        return Err(format!("大きすぎるため比べられません (最大 {mb} MB)"));
+        return Err(too_large(limit));
     }
     if raw.contains(&0) && !raw.starts_with(b"\xff\xfe") && !raw.starts_with(b"\xfe\xff") {
         return Err("バイナリファイルのため比べられません".to_string());
@@ -479,9 +558,7 @@ pub fn diff_file(
             DiffBase::Commit => &path,
             DiffBase::File { path } => path,
         };
-        let is_table = [&path, base_path]
-            .iter()
-            .all(|p| has_extension(p, CSV_EXTENSIONS));
+        let is_table = [&path, base_path].iter().all(|p| is_table_path(p));
         let readable = |p: &str| {
             [CSV_EXTENSIONS, MARKDOWN_EXTENSIONS, TEXT_EXTENSIONS]
                 .iter()
@@ -491,22 +568,8 @@ pub fn diff_file(
             return Err("比べられるのは、CSV、TSV、Markdown、テキストだけです".to_string());
         }
         let by_table = is_table && !as_text;
-        let limit = if by_table {
-            MAX_TABLE_BYTES
-        } else {
-            MAX_TEXT_BYTES
-        };
-        let read = |p: &str| {
-            let file = Path::new(p);
-            // 大きいファイルは、読む前に断る
-            let size = assert_regular_file(file)?;
-            let raw = if size > limit {
-                vec![b' '; limit as usize + 1]
-            } else {
-                fs::read(file).map_err(|e| e.to_string())?
-            };
-            decode(&raw, limit)
-        };
+        let limit = size_limit(by_table);
+        let read = |p: &str| decode(&read_within(Path::new(p), limit)?, limit);
         let after = read(&path)?;
         let (before, name) = match &base {
             DiffBase::Commit => {
@@ -518,27 +581,18 @@ pub fn diff_file(
                 (read(path)?, name.to_string_lossy().into_owned())
             }
         };
-        if !by_table {
-            return Ok(DiffResult::Text {
-                base: name,
-                lines: diff_lines(&before, &after),
-            });
-        }
-        // .tsv は、設定にかかわらずタブ区切りとして読む
-        let parse = |text: String, p: &str| {
-            let delimiter = if has_extension(p, &["tsv"]) {
-                Some("\t".to_string())
-            } else {
-                delimiter.clone()
-            };
-            Table::parse(text, delimiter)
-        };
-        let table = diff_tables(
-            &parse(before, base_path)?,
-            &parse(after, &path)?,
-            key.as_deref(),
-        )?;
-        Ok(DiffResult::Table { base: name, table })
+        compare(
+            name,
+            Side {
+                text: before,
+                path: base_path,
+            },
+            Side {
+                text: after,
+                path: &path,
+            },
+            by_table.then_some(TableOptions { delimiter, key }),
+        )
     })
 }
 

@@ -4,6 +4,7 @@ pub mod csv_commands;
 pub mod diff_commands;
 pub mod dir_commands;
 pub mod file_watcher_commands;
+pub mod git_changes;
 #[cfg(target_os = "macos")]
 pub mod image_commands;
 #[cfg(target_os = "macos")]
@@ -277,6 +278,8 @@ pub fn run() {
             sqlite_commands::count_sqlite_rows,
             trace_commands::trace_number,
             diff_commands::diff_file,
+            git_changes::git_changes,
+            git_changes::diff_change,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,
             xlsx_commands::export_xlsx_sheet_as_csv,
@@ -417,6 +420,8 @@ mod tests {
                 "read_marks_commands.rs",
                 include_str!("read_marks_commands.rs"),
             ),
+            ("diff_commands.rs", include_str!("diff_commands.rs")),
+            ("git_changes.rs", include_str!("git_changes.rs")),
             ("image_commands.rs", include_str!("image_commands.rs")),
         ] {
             assert!(!src.contains(sync_command), "{name} に同期コマンドがある");
