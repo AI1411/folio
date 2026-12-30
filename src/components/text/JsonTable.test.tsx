@@ -23,6 +23,7 @@ import { TextViewer } from "./TextViewer";
 
 const headers = ["id", "user.name"];
 beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   calls.length = 0;
   useTreeStore.setState({ tabs: {} });
   table = async () => ({
