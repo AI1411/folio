@@ -22,9 +22,9 @@ const ANY = "#";
 /** 数字を含む語のうち、変わる部分を # にする */
 function maskWord(word: string): string {
   // 0x1f や a1b2c3 のような 16 進数やでたらめな文字は、前半の文字にも意味が無い
-  if (/^0x/i.test(word) || (word.length >= 6 && /^[0-9a-f]+$/i.test(word))) return ANY;
-  const amount = /^\d+([A-Za-z]{0,3})$/.exec(word);
-  if (amount) return ANY + amount[1];
+  if (/^0x/i.test(word) || /^[0-9a-f]{4,}$/i.test(word)) return ANY;
+  const amount = /^\d+(?:(ns|us|ms|s|m|h|d|[kmgt]i?b|k|px)?)$/i.exec(word);
+  if (amount) return ANY + (amount[1] ?? "");
   const named = /^([A-Za-z]+)\d+$/.exec(word);
   return named ? named[1] + ANY : ANY;
 }

@@ -14,6 +14,8 @@ describe("ログをまとめる", () => {
     ["ptr 0x7ffe1c", "ptr 0x1"],
     ["mail a.b@example.com bounced", "mail zed@example.org bounced"],
     ["req_9f8e7d6c5b done", "req_1a2b3c4d5e done"],
+    ["[req-d889] x", "[req-2899b] x"],
+    ["[req-43aad] x", "[req-7] x"],
     ["total 1,234 rows", "total 5 rows"],
   ])("%s と %s は同じ", (a, b) => expect(maskValues(a)).toBe(maskValues(b)));
 

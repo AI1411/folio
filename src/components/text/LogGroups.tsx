@@ -19,7 +19,7 @@ function Entries({ group, numbered, onJump }: { group: LogGroup; numbered: boole
   // 新しいものから見せる
   const shown = group.entries.slice(-MAX_ENTRIES).reverse();
   return (
-    <ul className="pl-20 pr-3 pb-2 text-xs font-mono">
+    <ul className="pl-[6.5rem] pr-3 pb-2 text-xs font-mono">
       {shown.map(({ line, time, text }) => (
         <li key={line}>
           <button
@@ -82,7 +82,7 @@ export function LogGroups({ lines, minLevel, numbered, levelColor, onJump }: {
                 className="w-full text-left flex items-baseline gap-3 px-3 py-1.5 hover:bg-[var(--bg-hover)]"
                 onClick={() => setOpenKey(open ? null : group.key)}
               >
-                <span className="w-14 shrink-0 text-right tabular-nums font-semibold">
+                <span className="w-20 shrink-0 text-right whitespace-nowrap tabular-nums font-semibold">
                   {group.entries.length.toLocaleString()} 件
                 </span>
                 <span className="min-w-0 flex-1">
