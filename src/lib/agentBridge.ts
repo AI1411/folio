@@ -1,4 +1,6 @@
 import { useCommentStore } from "../stores/commentStore";
+import { Redactor } from "./redact";
+import { useSettingsStore } from "../stores/settingsStore";
 import { groupByFile, isUnresolved, type Comment } from "./comments";
 
 /** `folio mcp` から届いた依頼 (src-tauri/src/mcp.rs と対) */
@@ -45,8 +47,10 @@ export async function answerAgent(
       const wanted = useCommentStore.getState().comments.filter((c) => params.include_resolved || isUnresolved(c));
       const { folders } = params;
       const listed = wanted.filter((c) => folders.length === 0 || folders.some((f) => isIn(c.filePath, f)));
+      const redactor = useSettingsStore.getState().redactQuotes ? new Redactor() : null;
+      const shown = redactor ? listed.map((c) => ({ ...c, quote: redactor.text(c.quote) })) : listed;
       return {
-        comments: groupByFile(listed).flatMap(([, list]) => list.map(describe)),
+        comments: groupByFile(shown).flatMap(([, list]) => list.map(describe)),
         comments_in_other_folders: wanted.length - listed.length,
       };
     }

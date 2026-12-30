@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { valueItems } from "../../lib/valueItems";
 import { decodableAt } from "../../lib/decodeValue";
+import { copyRedacted } from "../../lib/copyRedacted";
 import { copyText } from "../../lib/clipboard";
 import { pickPassage, type Passage } from "../../lib/passage";
 import { linkAtPoint, type PathLink } from "../../lib/pathLinks";
@@ -27,7 +28,7 @@ const linkLabel = ({ text }: PathLink) => (text.length > 48 ? `…${text.slice(-
 
 /** 文書の中の数字や、選んだ文章を右クリックしたときのメニュー */
 export function useNumberMenu(openLink: (link: PathLink) => void) {
-  const [menu, setMenu] = useState<{ x: number; y: number; picked: PickedNumber | null; passage: Passage | null; link: PathLink | null; copy: string; values: ContextMenuItem[] } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; picked: PickedNumber | null; passage: Passage | null; link: PathLink | null; copy: string; selected: string; values: ContextMenuItem[] } | null>(null);
 
   const onContextMenu = (e: React.MouseEvent) => {
     if (e.defaultPrevented) return;
@@ -43,9 +44,9 @@ export function useNumberMenu(openLink: (link: PathLink) => void) {
     const link = selected ? null : linkAtPoint(e.target as Element, e.clientX, e.clientY);
     const value = selected || (link ? "" : (decodableAt(e.clientX, e.clientY) ?? ""));
     const values = valueItems(value);
-    if (!picked && !passage && !link && values.length === 0) return;
+    if (!picked && !passage && !link && values.length === 0 && !selected.trim()) return;
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, picked, passage, link, copy: selected || link?.text || picked?.text || value, values });
+    setMenu({ x: e.clientX, y: e.clientY, picked, passage, link, copy: selected || link?.text || picked?.text || value, selected, values });
   };
 
   const numberMenu = menu && (
@@ -70,6 +71,9 @@ export function useNumberMenu(openLink: (link: PathLink) => void) {
             copyText(menu.copy).catch((err) => showError(`コピーできませんでした: ${String(err)}`));
           },
         },
+        ...(menu.selected.trim()
+          ? [{ label: "伏せてコピー", onClick: () => void copyRedacted((r) => r.text(menu.selected)) }]
+          : []),
       ]}
     />
   );

@@ -7,6 +7,7 @@ import { isUnresolved } from "../../lib/comments";
 import { useCommentStore } from "../../stores/commentStore";
 import { showError } from "../../stores/toastStore";
 import type { DiffLine } from "../../types";
+import { copyRedacted } from "../../lib/copyRedacted";
 import { valueItems } from "../../lib/valueItems";
 import { ContextMenu } from "../ContextMenu";
 
@@ -213,6 +214,7 @@ export function DiffLines({ lines, places, rightName }: { lines: DiffLine[]; pla
                 copyText(menu.passage.quote).catch((err) => showError(`コピーできませんでした: ${String(err)}`));
               },
             },
+            { label: "伏せてコピー", onClick: () => void copyRedacted((r) => r.text(menu.passage.quote)) },
           ]}
         />
       )}

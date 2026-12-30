@@ -47,6 +47,7 @@ import { useShortcuts } from "./hooks/useShortcuts";
 import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
+import { copySelectionRedacted } from "./lib/copyRedacted";
 import { DecodeDialog } from "./components/DecodeDialog";
 import { SqlPanel } from "./components/sql/SqlPanel";
 import { ReviewView } from "./components/review/ReviewView";
@@ -235,6 +236,7 @@ function activeTab() {
 const { setTheme } = useSettingsStore.getState();
 /** ショートカットの無い機能。path を使うものは、ファイルを表示しているときだけ出す */
 const OTHER_COMMANDS: AppCommand[] = [
+  { label: "選んだ文字を伏せてコピー", words: "redact mask secret 秘密 マスク", run: copySelectionRedacted },
   { label: "テーマをライトにする", words: "theme light", run: () => setTheme("light") },
   { label: "テーマをダークにする", words: "theme dark", run: () => setTheme("dark") },
   { label: "テーマをシステムに合わせる", words: "theme system", run: () => setTheme("system") },

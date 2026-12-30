@@ -4,6 +4,7 @@ import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import type { SelectedCell } from "../../stores/csvStore";
 import { showError, showInfo } from "../../stores/toastStore";
 import { valueItems } from "../../lib/valueItems";
+import { copyRedacted } from "../../lib/copyRedacted";
 import { copyText } from "../../lib/clipboard";
 import { formatRows, ROW_FORMATS } from "../../lib/rowFormats";
 import type { CopyTable, RowFormat } from "../../lib/rowFormats";
@@ -74,6 +75,11 @@ export function useRowCopyMenu({
           label: `${(menu.last - menu.first + 1).toLocaleString()} 行を ${label}でコピー`,
           onClick: () => void copy(menu.first, menu.last, id, label),
         })),
+        {
+          label: `${(menu.last - menu.first + 1).toLocaleString()} 行を伏せて Markdown の表でコピー`,
+          onClick: () =>
+            void copyRedacted(async (r) => formatRows(r.table(await loadTable(menu.first, menu.last)), "markdown")),
+        },
       ]}
       onClose={closeMenu}
     />

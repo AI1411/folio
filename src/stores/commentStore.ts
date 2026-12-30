@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { anchorOf, formatPrompt, isUnresolved, parseComments, relocate, type Comment } from "../lib/comments";
+import { Redactor } from "../lib/redact";
+import { useSettingsStore } from "./settingsStore";
 import { copyText } from "../lib/clipboard";
 import { readMarkdown } from "../lib/markdownCommands";
 import type { Passage } from "../lib/passage";
@@ -33,6 +35,12 @@ interface CommentState {
   refresh: () => Promise<void>;
   copyAll: () => Promise<void>;
   loadFromDisk: () => Promise<void>;
+}
+
+function redacted(redactor: Redactor | null): string {
+  if (!redactor) return "AI エージェントに貼り付けて使えます";
+  const summary = redactor.summary();
+  return `引用の${summary ? `${summary}を伏せました` : "中に、伏せるものは見つかりませんでした"}。見つけられないものもあるので、貼り付ける前に確かめてください`;
 }
 
 /** 行で場所を指す形式の、今の内容。読めなければ null */
@@ -121,10 +129,13 @@ export const useCommentStore = create<CommentState>((set, get) => {
     copyAll: async () => {
       await get().refresh();
       const { clear } = get();
-      const comments = get().comments.filter(isUnresolved);
+      const redactor = useSettingsStore.getState().redactQuotes ? new Redactor() : null;
+      const comments = get()
+        .comments.filter(isUnresolved)
+        .map((c) => (redactor ? { ...c, quote: redactor.text(c.quote) } : c));
       try {
         await copyText(formatPrompt(comments, useFolderStore.getState().root));
-        showInfo(`${comments.length} 件のコメントをコピーしました。AI エージェントに貼り付けて使えます`, {
+        showInfo(`${comments.length} 件のコメントをコピーしました。${redacted(redactor)}`, {
           action: { label: "コメントを消す", onClick: clear },
         });
       } catch (e) {
