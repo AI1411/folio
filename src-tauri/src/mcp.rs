@@ -193,7 +193,7 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Absolute path, or relative to the current working directory."},
-                    "line": {"type": "integer", "minimum": 1, "description": "1-based line (row for tables) to scroll to. Ignored for PDF, SQLite and images."}
+                    "line": {"type": "integer", "minimum": 1, "description": "1-based line to scroll to. Works for text, source code, logs, Markdown, CSV and TSV; ignored for other formats."}
                 },
                 "required": ["path"],
                 "additionalProperties": false
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(method, "open_file");
         assert_eq!(params["line"], 3);
         assert!(params["path"].as_str().unwrap().starts_with('/'));
-        assert_eq!(call("open_file", json!({"path": "Cargo.toml:7"})).0, false);
+        assert!(!call("open_file", json!({"path": "Cargo.toml:7"})).0);
         assert_eq!(asked.borrow().last().unwrap().1["line"], 7);
         for bad in [
             json!({"path": "none.rs"}),

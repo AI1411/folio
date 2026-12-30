@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { useSettingsStore, type Theme, type CsvSettings, type PdfSettings, type MarkdownSettings } from "../stores/settingsStore";
+import { AgentSettings } from "./AgentSettings";
 import { installCli, isCliInstalled } from "../lib/cliCommands";
 import { errorMessage } from "../lib/errorUtils";
 import { useReadMarksStore } from "../stores/readMarksStore";
 import { showError } from "../stores/toastStore";
 
-type TabId = "general" | "csv" | "pdf" | "markdown";
+type TabId = "general" | "csv" | "pdf" | "markdown" | "agent";
 
 interface Props {
   onClose: () => void;
@@ -16,6 +17,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "csv", label: "CSV/TSV" },
   { id: "pdf", label: "PDF" },
   { id: "markdown", label: "Markdown" },
+  { id: "agent", label: "AI 連携" },
 ];
 
 const selectStyle: React.CSSProperties = {
@@ -285,6 +287,8 @@ export function SettingsDialog({ onClose }: Props) {
                 </select>
               </SettingRow>
             )}
+
+            {activeTab === "agent" && <AgentSettings />}
           </div>
         </div>
       </div>

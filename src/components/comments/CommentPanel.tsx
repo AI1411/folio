@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { groupByFile, placeLabel, shortPath, type Comment } from "../../lib/comments";
+import { groupByFile, isUnresolved, placeLabel, shortPath, type Comment } from "../../lib/comments";
 import { pickPassage, type PassagePlace } from "../../lib/passage";
 import { useCommentStore } from "../../stores/commentStore";
 import { useFolderStore } from "../../stores/folderStore";
@@ -85,16 +85,21 @@ function BodyInput({ value, onChange, onSubmit, onCancel, focusKey, submitLabel,
 }
 
 function CommentItem({ comment, onJump }: { comment: Comment; onJump: () => void }) {
-  const { edit, remove } = useCommentStore.getState();
+  const { edit, remove, reopen } = useCommentStore.getState();
   const [editing, setEditing] = useState<string | null>(null);
   return (
-    <li className="px-3 py-2 border-b" style={{ borderColor: "var(--border-color)" }}>
+    <li className="px-3 py-2 border-b" style={{ borderColor: "var(--border-color)", opacity: comment.resolved ? 0.65 : 1 }}>
       <div className="flex items-center gap-1 text-xs" style={{ color: "var(--text-secondary)" }}>
         <button className="hover:underline" style={{ color: "var(--accent)" }} onClick={onJump}>
           {placeLabel(comment.place) || "開く"}
         </button>
         {comment.stale && <span title="付けた箇所が書き換わったか、消えています">（書き換わりました）</span>}
-        <button className="ml-auto px-1 hover:underline" onClick={() => setEditing(comment.body)}>編集</button>
+        {comment.resolved && <span>対応済み</span>}
+        {comment.resolved ? (
+          <button className="ml-auto px-1 hover:underline" onClick={() => reopen(comment.id)}>未対応に戻す</button>
+        ) : (
+          <button className="ml-auto px-1 hover:underline" onClick={() => setEditing(comment.body)}>編集</button>
+        )}
         <button className="px-1 hover:underline" onClick={() => remove(comment.id)}>削除</button>
       </div>
       <Quote text={comment.quote} />
@@ -115,6 +120,11 @@ function CommentItem({ comment, onJump }: { comment: Comment; onJump: () => void
           }}
         />
       )}
+      {comment.resolved?.note && (
+        <p className="mt-1 text-xs whitespace-pre-wrap break-words" style={{ color: "var(--text-secondary)" }}>
+          AI エージェントより: {comment.resolved.note}
+        </p>
+      )}
     </li>
   );
 }
@@ -122,8 +132,10 @@ function CommentItem({ comment, onJump }: { comment: Comment; onJump: () => void
 /** 文章に付けたコメントの一覧。画面の右に出る */
 export function CommentPanel({ onJump }: { onJump: (path: string, place: PassagePlace) => void }) {
   const { comments, draft, draftBody } = useCommentStore();
-  const { setOpen, setDraftBody, cancelDraft, addDraft, clear, copyAll } = useCommentStore.getState();
+  const { setOpen, setDraftBody, cancelDraft, addDraft, clear, clearResolved, copyAll } = useCommentStore.getState();
   const root = useFolderStore((s) => s.root);
+  const unresolved = comments.filter(isUnresolved).length;
+  const resolved = comments.length - unresolved;
 
   return (
     <aside
@@ -136,7 +148,7 @@ export function CommentPanel({ onJump }: { onJump: (path: string, place: Passage
         style={{ borderColor: "var(--border-color)", backgroundColor: "var(--toolbar-bg)" }}
       >
         <span className="font-semibold">コメント</span>
-        <span style={{ color: "var(--text-secondary)" }}>{comments.length} 件</span>
+        <span style={{ color: "var(--text-secondary)" }}>{resolved > 0 ? `未対応 ${unresolved} 件 · 対応済み ${resolved} 件` : `${unresolved} 件`}</span>
         <button
           onClick={() => setOpen(false)}
           aria-label="コメントを閉じる"
@@ -188,9 +200,12 @@ export function CommentPanel({ onJump }: { onJump: (path: string, place: Passage
         ))}
       </div>
       {comments.length > 0 && (
-        <div className="flex gap-2 px-3 py-2 shrink-0 border-t" style={{ borderColor: "var(--border-color)" }}>
+        <div className="flex flex-wrap gap-2 px-3 py-2 shrink-0 border-t" style={{ borderColor: "var(--border-color)" }}>
           <button className={buttonClass} style={buttonStyle} onClick={clear}>すべて消す</button>
-          <button className={`${buttonClass} ml-auto`} style={primaryStyle} onClick={() => void copyAll()}>
+          {resolved > 0 && (
+            <button className={buttonClass} style={buttonStyle} onClick={clearResolved}>対応済みを消す</button>
+          )}
+          <button className={`${buttonClass} ml-auto`} style={primaryStyle} disabled={unresolved === 0} onClick={() => void copyAll()}>
             まとめてコピー
           </button>
         </div>
