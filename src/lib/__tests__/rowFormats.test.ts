@@ -101,6 +101,12 @@ describe("Excel の行", () => {
     expect(formatRows(table, "markdown")).toContain("| 007 | #ERR:Div0 |  | FALSE |");
   });
 
+  it("ゼロで埋めて見せている番号は、文字列にする", () => {
+    const rows = [[cell("番号")], [cell("0600001", "number", "600001")]];
+    const table = xlsxCopyTable({ sheetRows: rows, freezeRows: 0, rowNumbers: [2], name: "s" });
+    expect(json(table)).toEqual([{ 番号: "0600001" }]);
+  });
+
   it("固定行があれば、その最後の行を列名にする", () => {
     const rows = [[cell("売上表"), cell("")], [cell("月"), cell("2026", "number")], [cell("1月"), cell("5", "number")]];
     const table = xlsxCopyTable({ sheetRows: rows, freezeRows: 2, rowNumbers: [3], name: "s" });
