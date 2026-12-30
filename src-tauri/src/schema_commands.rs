@@ -588,4 +588,24 @@ mod tests {
         assert!(columns[1].boolean && columns[1].empty);
         assert!(columns[2].real && columns[2].integer && !columns[2].text);
     }
+
+    /// 画面側のテストが作った文 (schema.test.tsx が中身を確かめる) を、SQLite で実行する
+    #[test]
+    fn generated_statements_run_in_sqlite() {
+        let sql = include_str!("../../src/__tests__/fixtures/createTable.sql");
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(sql).unwrap();
+        let tables: i64 = conn
+            .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(tables, 2);
+        let zip: String = conn
+            .query_row(
+                r#"SELECT "郵便 番号" FROM "2024-売上 ""確定""""#,
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(zip, "0600001");
+    }
 }

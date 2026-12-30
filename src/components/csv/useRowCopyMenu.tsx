@@ -18,6 +18,8 @@ interface RowCopyMenuOptions {
   loadTable: (first: number, last: number) => CopyTable | Promise<CopyTable>;
   /** 右クリックしたセルの値。まだ読み込んでいなければ undefined */
   valueAt: (row: number, col: number) => string | null | undefined;
+  /** 表全体から、型とテーブルの定義を作る。問い合わせの結果のように、元のファイルが無ければ省く */
+  onSchema?: () => void;
   /** 右クリックしたセルで絞り込む項目。まだ読み込んでいない行では空にする */
   filterItems?: (row: number, col: number) => ContextMenuItem[];
 }
@@ -30,6 +32,7 @@ export function useRowCopyMenu({
   onSelect,
   loadTable,
   valueAt,
+  onSchema,
   filterItems,
 }: RowCopyMenuOptions) {
   const [menu, setMenu] = useState<{ x: number; y: number; first: number; last: number; filters: ContextMenuItem[] } | null>(null);
@@ -80,6 +83,12 @@ export function useRowCopyMenu({
           onClick: () =>
             void copyRedacted(async (r) => formatRows(r.table(await loadTable(menu.first, menu.last)), "markdown")),
         },
+        ...(onSchema
+          ? [
+              { separator: true, label: "", onClick: () => {} },
+              { label: "表全体から型と CREATE TABLE を作る…", onClick: onSchema },
+            ]
+          : []),
       ]}
       onClose={closeMenu}
     />

@@ -61,6 +61,9 @@ function xlsxCopyCell(cell: XlsxCell | undefined): CopyCell {
   switch (cell.cell_type) {
     case "number":
     case "integer":
+      // 0600001 のように見せている番号は、数値にするとゼロが消える
+      if (/^-?0\d/.test(text)) return { text, value: { kind: "string", text } };
+      return { text, value: { kind: "literal", text: cell.raw } };
     case "boolean":
       return { text, value: { kind: "literal", text: cell.raw } };
     case "error":
@@ -108,7 +111,7 @@ export function xlsxCopyTable({ sheetRows, freezeRows, rowNumbers, name }: XlsxC
 }
 
 /** 同じ名前の列に番号を付けて区別する */
-function uniqueNames(names: string[], ignoreCase: boolean): string[] {
+export function uniqueNames(names: string[], ignoreCase: boolean): string[] {
   const keyOf = (name: string) => (ignoreCase ? name.toLowerCase() : name);
   const used = new Set<string>();
   return names.map((name) => {
@@ -153,7 +156,7 @@ const SQL_RESERVED = new Set(
 );
 
 /** 小文字の英数字だけの名前は、どのデータベースでも通るよう引用符を付けない */
-function sqlName(name: string): string {
+export function sqlName(name: string): string {
   if (/^[a-z_][a-z0-9_]*$/.test(name) && !SQL_RESERVED.has(name)) return name;
   return `"${name.replace(/"/g, '""')}"`;
 }
