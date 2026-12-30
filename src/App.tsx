@@ -48,6 +48,7 @@ import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
 import { SqlPanel } from "./components/sql/SqlPanel";
+import { ReviewView } from "./components/review/ReviewView";
 import { TracePanel } from "./components/trace/TracePanel";
 import { CommentPanel, commentOnSelection } from "./components/comments/CommentPanel";
 import { traceFrom } from "./components/trace/NumberMenu";
@@ -60,6 +61,8 @@ import { isTableTab, useSqlStore } from "./stores/sqlStore";
 import { useTraceStore } from "./stores/traceStore";
 import { isComparable, useDiffStore } from "./stores/diffStore";
 import { DiffMenu } from "./components/diff/DiffMenu";
+import { useReviewStore } from "./stores/reviewStore";
+import { useReviewPolling } from "./hooks/useReviewPolling";
 import { useImageStore } from "./stores/imageStore";
 import "./App.css";
 
@@ -144,6 +147,16 @@ async function openAtLine(path: string, line: number | null): Promise<void> {
 
 /** コメントを付けたファイルを開き、その箇所へ移動する */
 async function openPlace(path: string, place: PassagePlace): Promise<void> {
+  if (place.kind === "old_lines") {
+    // 変わる前の行は、今のファイルには無い。差分がまだあれば、そこで見せる
+    const review = useReviewStore.getState();
+    await review.refresh();
+    const { root, list } = useReviewStore.getState();
+    const file = list?.files.find((f) => `${root}/${f.path}` === path);
+    if (file) return review.show(file);
+    showInfo("このコメントを付けた変更は、もう一覧にありません");
+    return openAtLine(path, null);
+  }
   if (place.kind !== "page") return openAtLine(path, place.kind === "lines" ? place.from - 1 : null);
   if (!(await openAndShow(path))) return;
   const tabId = useTabStore.getState().activeTabId!;
@@ -196,6 +209,14 @@ function zoom(change: "in" | "out" | "reset"): void {
   ({ in: settings.increaseZoom, out: settings.decreaseZoom, reset: settings.resetZoom })[change]();
 }
 
+async function stepReview(delta: 1 | -1): Promise<void> {
+  // 一覧を出していないときに押されても動くよう、まだ調べていなければ先に調べる
+  if (!useReviewStore.getState().list) await useReviewStore.getState().refresh();
+  const { list, error, step } = useReviewStore.getState();
+  if (list?.files.length) step(delta);
+  else showInfo(error ?? (list ? "コミットしていない変更はありません" : "先にフォルダを開いてください"));
+}
+
 function activeTab() {
   const { tabs, activeTabId } = useTabStore.getState();
   return tabs.find((t) => t.id === activeTabId);
@@ -244,6 +265,9 @@ function App() {
   const openTabIds = useTabStore((state) => state.tabs.map((t) => t.id).join("\n"));
   const pendingReload = nextReload(reloadQueue, openTabIds.split("\n"));
   const finishReload = (tabId: string) => setReloadQueue((q) => q.filter((p) => p.tabId !== tabId));
+  const reviewRoot = useReviewStore((state) => state.root);
+  const reviewed = useReviewStore((state) => state.shown);
+  useReviewPolling((sidebarOpen && sidebarMode === "changes") || reviewed !== null);
   const theme = useSettingsStore((state) => state.theme);
   const zoomLevel = useSettingsStore((state) => state.zoomLevel);
   const fontFamily = useSettingsStore((state) => state.fontFamily);
@@ -386,7 +410,14 @@ function App() {
     "cmd+[": () => { void goBack(); },
     "cmd+]": () => { void goForward(); },
     "cmd+shift+t": () => { void reopenClosedTab(); },
+    "cmd+shift+r": () => {
+      setSidebarOpen(true);
+      setSidebarMode("changes");
+    },
+    "cmd+alt+arrowdown": () => stepReview(1),
+    "cmd+alt+arrowup": () => stepReview(-1),
     "cmd+shift+d": () => {
+      if (useReviewStore.getState().shown) return useReviewStore.getState().hide();
       const { tabs, activeTabId: id } = useTabStore.getState();
       const tab = tabs.find((t) => t.id === id);
       if (!tab) return;
@@ -399,6 +430,7 @@ function App() {
     "cmd+,": () => setSettingsOpen((prev) => !prev),
     // タブ操作
     "cmd+w": async () => {
+      if (useReviewStore.getState().shown) return useReviewStore.getState().hide();
       const { activeTabId: aid, removeTab, tabs } = useTabStore.getState();
       if (!aid) return;
       const tab = tabs.find((t) => t.id === aid);
@@ -445,6 +477,7 @@ function App() {
     "cmd+-": () => zoom("out"),
     "cmd+0": () => zoom("reset"),
     "cmd+f": () => {
+      if (useReviewStore.getState().shown) return showInfo("差分の中は検索できません。「ファイルを開く」で開くと検索できます");
       const { options, setQuery, focusSearch } = useSearchStore.getState();
       const text = selectedText();
       if (text) setQuery(asQuery(text, options.useRegex));
@@ -584,17 +617,24 @@ function App() {
           searchFocusSeq={searchFocusSeq}
         />
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          {activeTabId ? (
-            <ViewerArea onOpenPath={openAtLine} onChoosePath={setQuickOpen} />
-          ) : (
-            <EmptyState
-              onOpenFolder={() => { void openFolderWithDialog(() => setSidebarOpen(true)); }}
-              onOpenFile={async (path) => {
-                const { addTab, setActiveTab } = useTabStore.getState();
-                await handleOpenPath(path, addTab, setActiveTab);
-              }}
-            />
-          )}
+          <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
+            {activeTabId ? (
+              <ViewerArea onOpenPath={openAtLine} onChoosePath={setQuickOpen} />
+            ) : (
+              <EmptyState
+                onOpenFolder={() => { void openFolderWithDialog(() => setSidebarOpen(true)); }}
+                onOpenFile={async (path) => {
+                  const { addTab, setActiveTab } = useTabStore.getState();
+                  await handleOpenPath(path, addTab, setActiveTab);
+                }}
+              />
+            )}
+            {reviewed && reviewRoot && (
+              <div className="absolute inset-0 z-30">
+                <ReviewView key={reviewed.path} root={reviewRoot} file={reviewed} onOpenFile={(path) => { void openAndShow(path); }} />
+              </div>
+            )}
+          </div>
           {sqlOpen && <SqlPanel />}
           {tracing && <TracePanel />}
         </main>

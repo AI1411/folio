@@ -40,14 +40,17 @@ export function relocate(comment: Comment, source: string): Pick<Comment, "place
   return { place: moved === 0 ? place : { ...place, from: found + 1, to: place.to + moved }, stale: false };
 }
 
+const lineRange = ({ from, to }: { from: number; to: number }) => (from === to ? `${from}` : `${from}-${to}`);
+
 export function placeLabel(place: PassagePlace): string {
   if (place.kind === "page") return `${place.page} ページ`;
   if (place.kind === "none") return "";
+  if (place.kind === "old_lines") return `変わる前の ${lineRange(place)} 行目`;
   return place.from === place.to ? `${place.from} 行目` : `${place.from}〜${place.to} 行目`;
 }
 
 const position = ({ place }: Comment) =>
-  place.kind === "lines" ? place.from : place.kind === "page" ? place.page : Infinity;
+  place.kind === "lines" || place.kind === "old_lines" ? place.from : place.kind === "page" ? place.page : Infinity;
 
 /** ファイルごとに、付けた順ではなく上から並べる */
 export function groupByFile(comments: Comment[]): [string, Comment[]][] {
@@ -61,10 +64,14 @@ export function shortPath(path: string, root: string | null): string {
   return root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
 }
 
-function reference({ place, stale }: Comment, path: string): string {
+function reference({ place, stale }: Comment, path: string, root: string | null): string {
   if (place.kind === "page") return `${path} の ${place.page} ページ`;
   if (place.kind === "none") return path;
-  const lines = place.from === place.to ? `${place.from}` : `${place.from}-${place.to}`;
+  const lines = lineRange(place);
+  if (place.kind === "old_lines") {
+    const old = place.path ? `。当時のパスは ${shortPath(place.path, root)}` : "";
+    return `${path} の、変わる前の ${lines} 行目（${place.base} での行番号${old}。今のファイルの行番号ではありません）`;
+  }
   return `${path}:${lines}${stale ? "（その後に書き換わったため、行番号はずれている可能性があります）" : ""}`;
 }
 
@@ -77,7 +84,7 @@ export function formatPrompt(comments: Comment[], root: string | null): string {
     const quote = splitLines(c.quote);
     const shown = quote.slice(0, QUOTE_LINES).map((line) => `> ${line}`.trimEnd());
     if (quote.length > QUOTE_LINES) shown.push(`> …（全 ${quote.length} 行）`);
-    return `## ${i + 1}. ${reference(c, shortPath(c.filePath, root))}\n\n${shown.join("\n")}\n\n${c.body.trim()}`;
+    return `## ${i + 1}. ${reference(c, shortPath(c.filePath, root), root)}\n\n${shown.join("\n")}\n\n${c.body.trim()}`;
   });
   return [relative ? `${intro}\nパスは ${root} からの相対パスです。` : intro, ...parts].join("\n\n") + "\n";
 }
@@ -86,8 +93,12 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
 
 function parsePlace(v: unknown): PassagePlace {
-  if (isObject(v) && v.kind === "lines" && isCount(v.from) && isCount(v.to) && v.to >= v.from) {
-    return { kind: "lines", from: v.from, to: v.to };
+  if (isObject(v) && isCount(v.from) && isCount(v.to) && v.to >= v.from) {
+    const { from, to, base, path } = v;
+    if (v.kind === "lines") return { kind: "lines", from, to };
+    if (v.kind === "old_lines" && typeof base === "string") {
+      return { kind: "old_lines", from, to, base, path: typeof path === "string" ? path : null };
+    }
   }
   if (isObject(v) && v.kind === "page" && isCount(v.page)) return { kind: "page", page: v.page };
   return { kind: "none" };

@@ -1,7 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { changeStarts, diffWords, foldLines, type TextPart } from "../../lib/diffView";
+import { copyText } from "../../lib/clipboard";
+import { pickPassage, type DiffPlaces, type Passage, type PassagePlace } from "../../lib/passage";
+import { useCommentStore } from "../../stores/commentStore";
+import { showError } from "../../stores/toastStore";
 import type { DiffLine } from "../../types";
+import { ContextMenu } from "../ContextMenu";
 
 const BACKGROUND = {
   removed: "color-mix(in srgb, var(--danger) 14%, transparent)",
@@ -13,21 +18,28 @@ const WORD = {
   added: "color-mix(in srgb, var(--unread) 36%, transparent)",
 };
 
-function Side({ number, parts, change }: {
+type SideName = "left" | "right";
+
+function Side({ side, number, parts, change, commented }: {
+  side: SideName;
   number: number | null;
   parts: TextPart[] | null;
   /** 変わっていない行では null */
   change: "removed" | "added" | null;
+  commented: boolean;
 }) {
   return (
     <div
+      data-side={side}
+      data-line={number ?? undefined}
+      data-commented={commented ? "" : undefined}
       className="flex-1 min-w-0 flex"
       style={{ backgroundColor: parts === null ? BACKGROUND.none : change ? BACKGROUND[change] : undefined }}
     >
       <span className="w-14 shrink-0 pr-3 text-right select-none" style={{ color: "var(--text-secondary)", opacity: 0.6 }}>
         {number}
       </span>
-      <span className="flex-1 min-w-0 pr-2 whitespace-pre-wrap" style={{ overflowWrap: "anywhere" }}>
+      <span data-line-text className="flex-1 min-w-0 pr-2 whitespace-pre-wrap" style={{ overflowWrap: "anywhere" }}>
         {parts?.map(({ text, changed }, i) =>
           changed && change ? (
             <span key={i} style={{ backgroundColor: WORD[change], borderRadius: 2 }}>{text}</span>
@@ -40,7 +52,10 @@ function Side({ number, parts, change }: {
   );
 }
 
-function LineRow({ line }: { line: DiffLine }) {
+/** コメントを付けた行の番号 */
+type Commented = Record<SideName, ReadonlySet<number>>;
+
+function LineRow({ line, only, commented }: { line: DiffLine; only: SideName | null; commented: Commented }) {
   const { before, after, same } = line;
   const sides = useMemo(() => {
     const plain = (text: string | null | undefined): TextPart[] | null =>
@@ -51,15 +66,48 @@ function LineRow({ line }: { line: DiffLine }) {
   }, [before, after, same]);
   return (
     <div className="flex">
-      <Side number={line.left} parts={sides.before} change={same ? null : "removed"} />
-      <div className="w-px shrink-0" style={{ backgroundColor: "var(--border-color)" }} />
-      <Side number={line.right} parts={sides.after} change={same ? null : "added"} />
+      {only !== "right" && (
+        <Side side="left" number={line.left} parts={sides.before} change={same ? null : "removed"} commented={line.left !== null && commented.left.has(line.left)} />
+      )}
+      {only === null && <div className="w-px shrink-0" style={{ backgroundColor: "var(--border-color)" }} />}
+      {only !== "left" && (
+        <Side side="right" number={line.right} parts={sides.after} change={same ? null : "added"} commented={line.right !== null && commented.right.has(line.right)} />
+      )}
     </div>
   );
 }
 
-/** 左に変わる前、右に今の内容を並べる。変わっていない所は畳む */
-export function DiffLines({ lines, leftName, rightName }: { lines: DiffLine[]; leftName: string; rightName: string }) {
+/** 表示中の差分にあるコメントの行 */
+function useCommentedLines({ path, otherPath, base }: DiffPlaces): Commented {
+  const comments = useCommentStore((s) => s.comments);
+  return useMemo(() => {
+    const numbers = (matches: (place: PassagePlace, filePath: string) => boolean) =>
+      new Set(
+        comments.flatMap(({ place, filePath, stale }) =>
+          (place.kind === "lines" || place.kind === "old_lines") && !stale && matches(place, filePath)
+            ? Array.from({ length: place.to - place.from + 1 }, (_, i) => place.from + i)
+            : []
+        )
+      );
+    return {
+      left: numbers((place, filePath) =>
+        place.kind === "old_lines"
+          ? otherPath === null && filePath === path && place.base === base
+          : filePath === otherPath
+      ),
+      right: numbers((place, filePath) => place.kind === "lines" && filePath === path),
+    };
+  }, [comments, path, otherPath, base]);
+}
+
+/** 左に変わる前、右に今の内容を並べる。変わっていない所は畳む。増えただけ、消えただけのファイルは片側だけを出す */
+export function DiffLines({ lines, places, rightName }: { lines: DiffLine[]; places: DiffPlaces; rightName: string }) {
+  const only = useMemo((): SideName | null => {
+    if (lines.every((l) => l.left === null)) return "right";
+    return lines.every((l) => l.right === null) ? "left" : null;
+  }, [lines]);
+  const commented = useCommentedLines(places);
+  const [menu, setMenu] = useState<{ x: number; y: number; passage: Passage } | null>(null);
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   const items = useMemo(() => foldLines(lines, opened), [lines, opened]);
   const starts = useMemo(() => changeStarts(lines), [lines]);
@@ -83,8 +131,8 @@ export function DiffLines({ lines, leftName, rightName }: { lines: DiffLine[]; l
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <div className="flex items-center shrink-0 text-xs border-b" style={{ borderColor: "var(--border-color)", color: "var(--text-secondary)" }}>
-        <span className={heading}>{leftName}</span>
-        <span className={heading}>{rightName}</span>
+        {only !== "right" && <span className={heading}>{places.base}</span>}
+        {only !== "left" && <span className={heading}>{rightName}</span>}
         {starts.length > 1 && (
           <span className="flex items-center gap-1 pr-2 shrink-0">
             {Math.min(current, starts.length - 1) + 1} / {starts.length} か所
@@ -107,7 +155,21 @@ export function DiffLines({ lines, leftName, rightName }: { lines: DiffLine[]; l
           </span>
         )}
       </div>
-      <div ref={scrollRef} className="diff-lines flex-1 min-h-0 overflow-auto select-text">
+      <div
+        ref={scrollRef}
+        data-places={JSON.stringify(places)}
+        className="diff-lines flex-1 min-h-0 overflow-auto select-text"
+        onMouseDown={(e) => {
+          const side = (e.target as Element).closest<HTMLElement>("[data-side]")?.dataset.side;
+          if (side && e.button === 0) e.currentTarget.dataset.selecting = side;
+        }}
+        onContextMenu={(e) => {
+          const passage = pickPassage(undefined);
+          if (!passage) return;
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY, passage });
+        }}
+      >
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map(({ index, start }) => {
             const item = items[index];
@@ -120,7 +182,7 @@ export function DiffLines({ lines, leftName, rightName }: { lines: DiffLine[]; l
                 style={{ transform: `translateY(${start}px)` }}
               >
                 {item.kind === "line" ? (
-                  <LineRow line={lines[item.index]} />
+                  <LineRow line={lines[item.index]} only={only} commented={commented} />
                 ) : (
                   <button
                     onClick={() => setOpened(new Set([...opened, item.from]))}
@@ -135,6 +197,22 @@ export function DiffLines({ lines, leftName, rightName }: { lines: DiffLine[]; l
           })}
         </div>
       </div>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: "コメントを付ける", onClick: () => useCommentStore.getState().startDraft(menu.passage) },
+            {
+              label: "コピー",
+              onClick: () => {
+                copyText(menu.passage.quote).catch((err) => showError(`コピーできませんでした: ${String(err)}`));
+              },
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }

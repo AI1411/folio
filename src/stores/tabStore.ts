@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { FileFormat } from "../types";
 import { cleanupTabStores } from "../lib/cleanupTabStores";
+import { useReviewStore } from "./reviewStore";
 import { rememberClosed } from "../lib/closedTabStack";
 
 export interface Tab {
@@ -67,7 +68,11 @@ export const useTabStore = create<TabState>((set, get) => ({
     });
   },
 
-  setActiveTab: (id) => set({ activeTabId: id }),
+  setActiveTab: (id) => {
+    // 変更のレビューはタブの上に重ねているので、タブを選んだら退ける
+    useReviewStore.getState().hide();
+    set({ activeTabId: id });
+  },
 
   reorderTabs: (dragId, toIndex) =>
     set((state) => {
