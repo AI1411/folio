@@ -6,6 +6,8 @@ import { useMarkViewport } from "./useMarkViewport";
 
 interface Options {
   tabId: string;
+  /** 印を付けない表なら false */
+  enabled?: boolean;
   /** 常に見えている行 (見出しや固定行) の数。位置は 0 から数える */
   fixedCount: number;
   /** スクロールする行のうち、表示順で index 番目の行の位置 */
@@ -18,8 +20,8 @@ interface Options {
 }
 
 /** 表の行に、前回読んだ後の変化の印を付ける */
-export function useTableMarks({ tabId, fixedCount, positionOf, indexOf, rowAt, onReveal }: Options) {
-  const marks = useReadMarksStore((s) => s.tabs[tabId]);
+export function useTableMarks({ tabId, enabled = true, fixedCount, positionOf, indexOf, rowAt, onReveal }: Options) {
+  const marks = useReadMarksStore((s) => (enabled ? s.tabs[tabId] : undefined));
   /** 画面に出ている行の範囲 (表示順、終わりは含まない) を返す関数を、表から受け取る */
   const visibleRowsRef = useRef<(() => [number, number]) | null>(null);
 

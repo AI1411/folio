@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
+use crate::json_table;
 use crate::utils::{atomic_write, atomic_write_with, catch_panic, decode_file, require_extension};
 
 // ─── Data Types ───────────────────────────────────────────────────────────────
@@ -20,6 +21,9 @@ pub struct CsvMeta {
     pub encoding: String,
     pub delimiter: String,
     pub headers: Vec<String>,
+    /// 読めずに除いた行の数など、表と一緒に知らせること (JSON だけ)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,6 +77,7 @@ pub struct CsvIndex {
     /// Byte offset in `content` where each data row starts, plus a sentinel at `content.len()`.
     /// Length is always `row_count + 1`.
     pub row_offsets: Vec<usize>,
+    pub note: Option<String>,
 }
 
 impl CsvIndex {
@@ -214,11 +219,18 @@ pub(crate) fn build_index_from_content(
         delimiter,
         headers,
         row_offsets,
+        note: None,
     })
 }
 
 /// Read + decode a CSV file and build its row-offset index.
 pub(crate) fn build_csv_index(path: &str, delimiter: Option<String>) -> Result<CsvIndex, String> {
+    if json_table::is_json(path) {
+        let table = json_table::read_table(path)?;
+        let mut index = build_index_from_content(path, table.csv, table.encoding, b',')?;
+        index.note = table.note;
+        return Ok(index);
+    }
     check_csv_file(path)?;
     let raw = fs::read(path).map_err(|e| e.to_string())?;
     let has_bom = raw.starts_with(UTF8_BOM);
@@ -311,6 +323,7 @@ fn meta_from_index(index: &CsvIndex) -> CsvMeta {
         encoding: index.encoding.clone(),
         delimiter: index.delim_str(),
         headers: index.headers.clone(),
+        note: index.note.clone(),
     }
 }
 
@@ -828,6 +841,7 @@ fn filter_index(index: &CsvIndex, conditions: &[FilterCondition]) -> Result<CsvD
             encoding: index.encoding.clone(),
             delimiter: index.delim_str(),
             headers: index.headers.clone(),
+            note: index.note.clone(),
         },
         // 条件が無ければ全行が元の順のままなので、行番号は送らない
         source_rows: (!conditions.is_empty()).then_some(indices),
@@ -884,6 +898,7 @@ fn sort_index(
             encoding: index.encoding.clone(),
             delimiter: index.delim_str(),
             headers: index.headers.clone(),
+            note: index.note.clone(),
         },
         source_rows: Some(source_rows),
     })
@@ -1520,6 +1535,23 @@ mod tests {
         assert_eq!(sjis_out, sjis.into_owned());
         assert!(bom_out.starts_with(UTF8_BOM));
         assert_eq!(&bom_out[3..], b"a,b\n1,2\n");
+    }
+
+    #[test]
+    fn json_is_read_as_a_table() {
+        let src = temp_path("events", "jsonl");
+        std::fs::write(
+            &src,
+            "{\"id\":2,\"n\":\"b\"}\n{\n{\"id\":1,\"n\":\"a,c\"}\n",
+        )
+        .unwrap();
+        // 区切り文字の設定は、JSON には関係ない
+        let index = build_csv_index(&src.to_string_lossy(), Some("\t".into())).unwrap();
+        std::fs::remove_file(&src).ok();
+        let sorted = sort_index(&index, 0, true, &[]).unwrap();
+        assert_eq!(sorted.rows, [["1", "a,c"], ["2", "b"]]);
+        assert_eq!(sorted.source_rows, Some(vec![1, 0]));
+        assert!(sorted.meta.note.unwrap().contains("1 行"));
     }
 
     #[test]

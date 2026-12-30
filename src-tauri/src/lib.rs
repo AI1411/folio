@@ -10,6 +10,7 @@ pub mod git_changes;
 pub mod image_commands;
 #[cfg(target_os = "macos")]
 mod image_engine;
+mod json_table;
 pub mod markdown_commands;
 mod mcp;
 mod menu;

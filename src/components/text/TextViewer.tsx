@@ -15,14 +15,15 @@ import { useSearchStore } from "../../stores/searchStore";
 import { showWarning } from "../../stores/toastStore";
 import { isTreePath } from "../../lib/dataTree";
 import { useTraceStore } from "../../stores/traceStore";
-import { useTreeStore } from "../../stores/treeStore";
+import { useTreeStore, type DataView } from "../../stores/treeStore";
 import { useIsDark } from "../../hooks/useIsDark";
 import { useMarkViewport } from "../../hooks/useMarkViewport";
 import { useTabStore } from "../../stores/tabStore";
+import { CsvViewer } from "../csv/CsvViewer";
 import { TreeViewer } from "./TreeViewer";
 import { ESC, parseAnsiLine } from "../../lib/ansi";
 import { linesAtLevel, openFormats, type MinLevel } from "../../lib/logLines";
-import { isJsonPath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
+import { isJsonPath, isJsonTablePath, isLogPath, languageFor, parseLogLine, prettyJson, type LogLevel } from "../../lib/textFormats";
 
 interface Props {
   /** ツリー表示の開閉などを、再読み込みの後も引き継ぐための目印 */
@@ -253,7 +254,17 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
 
   const ready = state.status === "ready";
   const canShowTree = ready && !truncated && isTreePath(filePath);
-  const showTree = useTreeStore((s) => s.tabs[tabId]?.shown ?? false) && canShowTree;
+  const canShowTable = ready && isJsonTablePath(filePath);
+  const dataView = useTreeStore((s) => s.tabs[tabId]?.shown ?? null);
+  const showTree = dataView === "tree" && canShowTree;
+  const showTable = dataView === "table" && canShowTable;
+  /** 本文の代わりに、ツリーか表を見せている */
+  const showData = showTree || showTable;
+  const toggleData = (view: DataView) => {
+    useTreeStore.getState().setShown(tabId, dataView === view ? null : view, jumpSeq);
+    // 一致の数え方は表示ごとに違うので、切り替えた先で数え直す
+    useSearchStore.getState().setCellMatches([]);
+  };
 
   // ── スクロール位置 ──
   const bodyKey = `${html ? "html" : "plain"}-${pretty}-${minLevel}-${bodySeq}`;
@@ -285,7 +296,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
       }
     }
     atEndRef.current = logMode && isAtEnd(el);
-  }, [tabId, state.status, showTree, content, lines, bodyKey, pretty, logMode, live]);
+  }, [tabId, state.status, showData, content, lines, bodyKey, pretty, logMode, live]);
 
   const changeLevel = (next: MinLevel) => {
     if (bodyRef.current && !atEndRef.current) {
@@ -322,7 +333,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     if (!isActive) return;
     const tree = useTreeStore.getState().tabs[tabId];
     if (tree?.shown && jumpSeq > tree.shownAtJump && jumpPlace(filePath, "line")) {
-      useTreeStore.getState().setShown(tabId, false);
+      useTreeStore.getState().setShown(tabId, null);
     }
   }, [isActive, tabId, filePath, jumpSeq]);
 
@@ -332,8 +343,8 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   if (isActive && traceJumping && tail) setTail(false);
   if (isActive && traceJumping && minLevel) setMinLevel(null);
   useEffect(() => {
-    if (isActive && traceJumping && showTree) useTreeStore.getState().setShown(tabId, false);
-  }, [isActive, tabId, traceJumping, showTree]);
+    if (isActive && traceJumping && showData) useTreeStore.getState().setShown(tabId, null);
+  }, [isActive, tabId, traceJumping, showData]);
 
   useEffect(() => {
     const el = bodyRef.current;
@@ -347,7 +358,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     if (matches.length > 0) markedBodyRef.current = el;
 
     // ファイルの読み直しで中身が変わっただけなら、指している一致も読んでいる場所も変えない
-    const key = JSON.stringify([searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq, numbered, pretty, showTree, minLevel]);
+    const key = JSON.stringify([searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq, numbered, pretty, showData, minLevel]);
     const sameSearch = searchedRef.current?.key === key;
     if (!sameSearch) searchedRef.current = { key, src: bodySrc };
     skipMatchScrollRef.current = searchedRef.current?.src !== bodySrc;
@@ -368,7 +379,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     }
     useSearchStore.getState().setMatchCount(matches.length, index);
   }, [
-    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, truncated, filePath,
+    isActive, ready, showData, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, truncated, filePath,
     searchQuery, searchUseRegex, searchCaseSensitive, jumpSeq,
   ]);
 
@@ -382,7 +393,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     skipMatchScrollRef.current = false;
     return () => current.marks.forEach((m) => m.removeAttribute("data-current"));
   }, [
-    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, searchQuery, searchUseRegex,
+    isActive, ready, showData, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, searchQuery, searchUseRegex,
     searchCaseSensitive, jumpSeq, currentMatchIndex,
   ]);
 
@@ -412,7 +423,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
     if (last?.seq === seq && (last.el === el || last.src !== bodySrc)) return;
     target?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [
-    isActive, ready, showTree, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, truncated, filePath, searchQuery, jumpSeq,
+    isActive, ready, showData, content, lines, bodySeq, bodySrc, pretty, numbered, minLevel, truncated, filePath, searchQuery, jumpSeq,
   ]);
 
   // ── 前回読んだ後の変化の印 ──
@@ -426,7 +437,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
   }, [tabId, filePath, units]);
 
   // 整形やツリーの表示には元の行が無いので、印はテキスト表示だけに付ける
-  const marksShown = marks && numbered && !showTree && bodySrc === raw && marks.total === units?.length ? marks : null;
+  const marksShown = marks && numbered && !showData && bodySrc === raw && marks.total === units?.length ? marks : null;
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
@@ -440,10 +451,10 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
 
   const [revealing, setRevealing] = useState<{ line: number } | null>(null);
   useEffect(() => {
-    if (!revealing || pretty || minLevel || showTree) return;
+    if (!revealing || pretty || minLevel || showData) return;
     const lineEls = bodyRef.current?.querySelectorAll(".line");
     lineEls?.[Math.min(revealing.line, lineEls.length - 1)]?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [revealing, pretty, minLevel, showTree]);
+  }, [revealing, pretty, minLevel, showData]);
 
   useMarkViewport(
     tabId,
@@ -455,7 +466,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
           reveal: (position) => {
             setPretty(false);
             setMinLevel(null);
-            if (showTree) useTreeStore.getState().setShown(tabId, false);
+            if (showData) useTreeStore.getState().setShown(tabId, null);
             setRevealing({ line: position });
           },
         }
@@ -484,11 +495,12 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
         style={{ backgroundColor: "var(--toolbar-bg)", borderBottom: "1px solid var(--border)", color: "var(--text-secondary)" }}
       >
         {canShowTree && (
-          <ToggleButton active={showTree} onClick={() => useTreeStore.getState().setShown(tabId, !showTree, jumpSeq)}>
-            ツリー
-          </ToggleButton>
+          <ToggleButton active={showTree} onClick={() => toggleData("tree")}>ツリー</ToggleButton>
         )}
-        {showTree ? (
+        {canShowTable && (
+          <ToggleButton active={showTable} onClick={() => toggleData("table")}>表</ToggleButton>
+        )}
+        {showTable ? null : showTree ? (
           <>
             <ToggleButton onClick={() => useTreeStore.getState().openAll(tabId)}>すべて開く</ToggleButton>
             <ToggleButton onClick={() => useTreeStore.getState().closeAll(tabId)}>すべて閉じる</ToggleButton>
@@ -540,17 +552,19 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
             )}
           </>
         )}
-        <span className="ml-auto">
+        {!showTable && (<span className="ml-auto">
           {state.result.encoding} · {visible && `${visible.filter(Boolean).length.toLocaleString()} / `}
           {shown.split("\n").length.toLocaleString()} 行
-        </span>
+        </span>)}
       </div>
-      {truncated && (
+      {truncated && !showTable && (
         <div className="px-3 py-1.5 text-xs shrink-0" style={{ color: "var(--accent)", borderBottom: "1px solid var(--border)" }}>
           ファイルが大きいため、{fromMiddle ? "末尾の約 5 MB" : "先頭 5 MB"} だけを表示しています
         </div>
       )}
-      {showTree ? (
+      {showTable ? (
+        <CsvViewer tabId={tabId} filePath={filePath} isActive={isActive} reloadCount={reloadCount} embedded />
+      ) : showTree ? (
         <TreeViewer tabId={tabId} filePath={filePath} text={raw} isActive={isActive} />
       ) : (
         <div

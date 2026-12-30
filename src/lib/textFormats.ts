@@ -28,6 +28,11 @@ export function isJsonPath(filePath: string): boolean {
   return extensionOf(filePath) === "json";
 }
 
+/** 表で表示でき、SQL の表にもなり得る JSON か。中身が表の形かは、読んでみるまで分からない */
+export function isJsonTablePath(filePath: string): boolean {
+  return ["json", "jsonl", "ndjson"].includes(extensionOf(filePath));
+}
+
 /** 整形できる JSON ならインデント付きの文字列を返す。そうでなければ null */
 export function prettyJson(text: string): string | null {
   try {

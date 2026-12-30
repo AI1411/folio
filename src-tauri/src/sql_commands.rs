@@ -1,4 +1,4 @@
-//! 開いている CSV / TSV / Excel / SQLite を SQL の表として扱う。
+//! 開いている CSV / TSV / Excel / JSON / SQLite を SQL の表として扱う。
 //!
 //! SQLite の一時データベースへ、問い合わせに出てきた表だけを写してから実行する。
 //! SQLite のファイルは写さずに、読み取り専用でつなぐ。
@@ -21,6 +21,7 @@ use crate::csv_commands::{
     file_stamp, get_or_build_index, try_parse_entire_number, write_csv_export, CsvCache, CsvIndex,
     ExportEncoding, FileStamp,
 };
+use crate::json_table;
 use crate::number_trace;
 use crate::sqlite_commands::{explain, is_sqlite, list_tables, readonly_uri, wal_stamp};
 use crate::utils::catch_panic;
@@ -530,7 +531,12 @@ impl Engine {
                     return Ok((kind, stamp, known));
                 }
                 let sheets = match kind {
-                    FileKind::Csv => vec![None],
+                    FileKind::Csv => {
+                        if json_table::is_json(&file.path) {
+                            json_table::check(&file.path)?;
+                        }
+                        vec![None]
+                    }
                     FileKind::Xlsx => {
                         let info = read_xlsx(file.path.clone())?;
                         info.sheets.into_iter().map(|s| Some(s.name)).collect()
@@ -1365,6 +1371,30 @@ mod tests {
                 ["大阪", "500", "1"],
                 ["福岡", "NULL", "0"]
             ]
+        );
+    }
+
+    #[test]
+    fn joins_json_with_csv() {
+        let dir = Dir::new("json");
+        let files = [
+            dir.file(
+                "events.jsonl",
+                "{\"user\":{\"id\":9007199254740993},\"n\":2}\nbroken\n{\"user\":{\"id\":7},\"n\":3}\n",
+            ),
+            dir.file("users.csv", "id,name\n9007199254740993,佐藤\n"),
+            dir.file("items.json", "[{\"a\": 1}]"),
+            dir.file("config.json", "{\"a\": 1}"),
+        ];
+        let state = SqlState::default();
+        assert_eq!(table_names(&state, &files), ["events", "users", "items"]);
+        assert_eq!(
+            rows(
+                &state,
+                &files,
+                r#"SELECT u.name, sum(e.n) FROM events e JOIN users u ON u.id = e."user.id" GROUP BY 1"#
+            ),
+            [["佐藤", "2"]]
         );
     }
 

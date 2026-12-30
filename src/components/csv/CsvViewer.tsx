@@ -30,9 +30,11 @@ interface CsvViewerProps {
   isActive?: boolean;
   /** 増えるたびに、ファイルを読み直す */
   reloadCount?: number;
+  /** JSON を表にしたもの。区切り文字は無く、変化の印は元のテキストの行に付ける */
+  embedded?: boolean;
 }
 
-export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }: CsvViewerProps) {
+export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, embedded = false }: CsvViewerProps) {
   const tabState = useCsvStore((s) => s.tabs[tabId]);
   /** このビューアが最後に読み込んだときの reloadCount */
   const loadedCountRef = useRef<number | null>(null);
@@ -75,7 +77,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
         // 列が同じなら見出しの配列も使い回し、列幅を決め直さない
         const sameHeaders = headers.length === data.headers.length && headers.every((h, i) => h === data.headers[i]);
         setData(tabId, refreshing && sameHeaders ? { ...data, headers } : data);
-        void useReadMarksStore.getState().load(tabId, { path: filePath, part: "" }, { delimiter: delimiter ?? null });
+        if (!embedded) void useReadMarksStore.getState().load(tabId, { path: filePath, part: "" }, { delimiter: delimiter ?? null });
         return reapplyKeptView(data.headers);
       })
       .then(() => {
@@ -129,7 +131,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
       }
     }
     return () => { cancelled = true; };
-  }, [tabId, filePath, reloadCount]);
+  }, [tabId, filePath, reloadCount, embedded]);
 
   const keepScroll = useCallback(
     (position: ScrollPosition) => useCsvStore.getState().keepScroll(tabId, position),
@@ -419,6 +421,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
   // 前回読んだ後の変化の印。0 番目が見出しなので、データ行の位置は行番号と同じになる
   const marks = useTableMarks({
     tabId,
+    enabled: !embedded,
     fixedCount: 1,
     positionOf: useCallback((index: number) => rowNumbers?.[index] ?? index + 1, [rowNumbers]),
     indexOf: (position) => (rowNumbers ? rowNumbers.indexOf(position) : position - 1),
@@ -628,7 +631,8 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
 
   // 行番号の指定 (data.csv:120)。番号は、左端に出ている行番号で数える
   useEffect(() => {
-    if (!isActive || !readyForTrace) return;
+    // JSON の行は表の行と対応しないので、テキスト表示に任せる
+    if (!isActive || !readyForTrace || embedded) return;
     const place = jumpPlace(filePath, "line");
     if (!place) return;
     // 残しておくと、読み直すたびにこの行へ引き戻してしまう
@@ -646,7 +650,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
     }
     useCsvStore.getState().setSelection(tabId, { row, col: 0 }, { row, col: tab.data!.headers.length - 1 });
     scrollToRowRef.current?.(row);
-  }, [isActive, readyForTrace, jumpSeq, tabId, filePath]);
+  }, [isActive, readyForTrace, jumpSeq, tabId, filePath, embedded]);
 
   const cellMatchSet = useMemo(() => {
     const set = new Set<string>();
@@ -673,7 +677,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
         className="flex-1 flex items-center justify-center text-sm"
         style={{ color: "var(--danger)" }}
       >
-        エラー: {tabState.error}
+        {embedded ? tabState.error : `エラー: ${tabState.error}`}
       </div>
     );
   }
@@ -714,6 +718,12 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
         onClearFilter={handleFilterClear}
         onClearAll={handleClearAllFilters}
       />
+
+      {meta.note && (
+        <div className="px-3 py-1 text-xs shrink-0" style={{ color: "var(--warn)", borderBottom: "1px solid var(--border)" }}>
+          {meta.note}
+        </div>
+      )}
 
       {/* フィルタ / ソート中インジケータ */}
       {(tabState.isFiltering || tabState.isSorting) && (
@@ -764,7 +774,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0 }:
         filteredCount={tabState.filteredRows !== null ? tabState.filteredRows.length : null}
         columns={headers.length}
         encoding={meta.encoding}
-        delimiter={meta.delimiter}
+        delimiter={embedded ? undefined : meta.delimiter}
         loadedRows={
           tabState.sortedRows
             ? tabState.sortedRows.length
