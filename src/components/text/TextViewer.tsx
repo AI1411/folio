@@ -15,6 +15,7 @@ import { useSearchStore } from "../../stores/searchStore";
 import { showWarning } from "../../stores/toastStore";
 import { isTreePath } from "../../lib/dataTree";
 import { useTraceStore } from "../../stores/traceStore";
+import { openSchema } from "../../stores/schemaStore";
 import { useTreeStore, type DataView } from "../../stores/treeStore";
 import { useIsDark } from "../../hooks/useIsDark";
 import { useMarkViewport } from "../../hooks/useMarkViewport";
@@ -517,6 +518,9 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
         )}
         {canShowTable && (
           <ToggleButton active={showTable} onClick={() => toggleData("table")}>表</ToggleButton>
+        )}
+        {canShowTable && (
+          <ToggleButton onClick={() => void openSchema({ id: tabId, filePath })}>型を作る</ToggleButton>
         )}
         {showTable ? null : showTree ? (
           <>

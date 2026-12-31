@@ -394,6 +394,20 @@ fn is_date_format_code(fmt: &str) -> bool {
         && (f.contains('m') || f.contains('y') || f.contains('d'))
 }
 
+/// 書式 0000000 のように桁をゼロで埋める番号を、Excel と同じ見た目にする
+fn number_text(text: String, format_code: Option<&str>) -> String {
+    let width = format_code.map_or(0, str::len);
+    let padded = width > 1 && format_code.is_some_and(|f| f.bytes().all(|b| b == b'0'));
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(digits) => ("-", digits),
+        None => ("", text.as_str()),
+    };
+    if !padded || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return text;
+    }
+    format!("{sign}{digits:0>width$}")
+}
+
 /// calamine Data セル + フォーマットコードを XlsxCell に変換する
 pub(crate) fn convert_cell(data: &Data, format_code: Option<String>) -> XlsxCell {
     let is_date_fmt = format_code
@@ -415,7 +429,7 @@ pub(crate) fn convert_cell(data: &Data, format_code: Option<String>) -> XlsxCell
             format_code,
         },
         Data::Int(i) => XlsxCell {
-            value: i.to_string(),
+            value: number_text(i.to_string(), format_code.as_deref()),
             raw: i.to_string(),
             cell_type: "integer".to_string(),
             format_code,
@@ -431,7 +445,7 @@ pub(crate) fn convert_cell(data: &Data, format_code: Option<String>) -> XlsxCell
                 }
             } else {
                 XlsxCell {
-                    value: f.to_string(),
+                    value: number_text(f.to_string(), format_code.as_deref()),
                     raw: f.to_string(),
                     cell_type: "number".to_string(),
                     format_code,
@@ -1068,6 +1082,21 @@ pub(crate) mod tests {
     }
 
     // is_date_format_code tests
+
+    #[test]
+    fn zero_padded_numbers_look_like_in_excel() {
+        let cell = |n: f64, format: &str| convert_cell(&Data::Float(n), Some(format.into()));
+        let code = cell(600001.0, "0000000");
+        assert_eq!(
+            (code.value.as_str(), code.raw.as_str()),
+            ("0600001", "600001")
+        );
+        assert_eq!(cell(-7.0, "000").value, "-007");
+        assert_eq!(cell(12345.0, "000").value, "12345");
+        assert_eq!(cell(7.0, "0").value, "7");
+        assert_eq!(cell(1.5, "000").value, "1.5");
+        assert_eq!(cell(7.0, "General").value, "7");
+    }
 
     #[test]
     fn is_date_format_code_rejects_red_color_number_formats() {

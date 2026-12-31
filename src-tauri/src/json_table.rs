@@ -39,14 +39,14 @@ pub(crate) fn is_json(path: &str) -> bool {
     has_extension(path, JSON_TABLE_EXTENSIONS)
 }
 
-fn is_lines(path: &str) -> bool {
+pub(crate) fn is_lines(path: &str) -> bool {
     is_json(path) && !has_extension(path, &["json"])
 }
 
-fn read(path: &str) -> Result<(String, String), String> {
+pub(crate) fn read(path: &str) -> Result<(String, String), String> {
     let size = assert_regular_file(Path::new(path))?;
     if size > MAX_JSON_SIZE {
-        return Err("表にできる JSON は 200 MB までです".into());
+        return Err("扱える JSON は 200 MB までです".into());
     }
     let raw = fs::read(path).map_err(|e| e.to_string())?;
     let body = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw);
@@ -105,7 +105,7 @@ fn entries(raw: &RawValue) -> Option<Vec<(String, &RawValue)>> {
     object.then(|| serde_json::from_str::<Entries>(raw.get()).ok().map(|e| e.0))?
 }
 
-fn syntax_error(e: &serde_json::Error) -> String {
+pub(crate) fn syntax_error(e: &serde_json::Error) -> String {
     format!(
         "JSON として読めません ({} 行目の {} 文字目)",
         e.line(),

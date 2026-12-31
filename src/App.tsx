@@ -48,6 +48,8 @@ import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
 import { copySelectionRedacted } from "./lib/copyRedacted";
+import { SchemaDialog } from "./components/SchemaDialog";
+import { openSchema } from "./stores/schemaStore";
 import { DecodeDialog } from "./components/DecodeDialog";
 import { SqlPanel } from "./components/sql/SqlPanel";
 import { ReviewView } from "./components/review/ReviewView";
@@ -242,6 +244,7 @@ const OTHER_COMMANDS: AppCommand[] = [
   { label: "テーマをシステムに合わせる", words: "theme system", run: () => setTheme("system") },
 ];
 const FILE_COMMANDS: AppCommand[] = [
+  { label: "TypeScript の型と CREATE TABLE を作る", words: "schema type sql ddl 定義", run: () => { const t = activeTab(); if (t) void openSchema(t); } },
   { label: "表示中のファイルのパスをコピー", words: "copy path", run: () => { const t = activeTab(); if (t) copyPath(t.filePath); } },
   { label: "表示中のファイルを Finder で表示", words: "reveal finder", run: () => { const t = activeTab(); if (t) revealPath(t.filePath); } },
 ];
@@ -683,6 +686,7 @@ function App() {
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       <DecodeDialog />
+      <SchemaDialog />
       {batchOpen && <BatchConvertDialog />}
       {recentMenuOpen && (
         <RecentFilesMenu

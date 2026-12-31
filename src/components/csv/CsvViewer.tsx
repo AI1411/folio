@@ -17,6 +17,7 @@ import { FilterPopover } from "./FilterPopover";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
 import { StatusBar } from "./StatusBar";
 import { useTableMarks } from "../../hooks/useTableMarks";
+import { openSchema } from "../../stores/schemaStore";
 import { useRowCopyMenu } from "./useRowCopyMenu";
 import type { CsvData, CsvChunk, FilterCondition, ScrollPosition } from "../../types";
 import type React from "react";
@@ -444,6 +445,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       return csvCopyTable(tabState?.data?.headers ?? [], rows, fileName.replace(/\.[^.]+$/, ""));
     },
     valueAt: (row, col) => displayRows[row]?.[col],
+    onSchema: () => void openSchema({ id: tabId, filePath }),
     filterItems: (row, col) => {
       const value = displayRows[row]?.[col];
       if (!tabState?.data || value === undefined) return [];

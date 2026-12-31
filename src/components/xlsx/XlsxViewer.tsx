@@ -4,6 +4,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { VirtualTable } from "../csv/VirtualTable";
 import { FilterPopover } from "../csv/FilterPopover";
 import { ActiveFiltersBar } from "../csv/ActiveFiltersBar";
+import { openSchema } from "../../stores/schemaStore";
 import { useRowCopyMenu } from "../csv/useRowCopyMenu";
 import { StatusBar } from "../csv/StatusBar";
 import { SheetTabs } from "./SheetTabs";
@@ -406,6 +407,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         name: tab?.activeSheetName ?? "",
       }),
     valueAt: (row, col) => displayRows[row]?.[col],
+    onSchema: () => void openSchema({ id: tabId, filePath }),
     filterItems: (row, col) => {
       if (!displayRows[row]) return [];
       const cell = { column: headers[col], columnIndex: col, value: displayRows[row][col] ?? "" };
