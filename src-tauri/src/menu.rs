@@ -134,12 +134,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 "cmd+shift+d",
                 "CmdOrCtrl+Shift+D",
             )?,
-            &shortcut(
-                app,
-                "変更の一覧",
-                "cmd+shift+r",
-                "CmdOrCtrl+Shift+R",
-            )?,
+            &shortcut(app, "変更の一覧", "cmd+shift+r", "CmdOrCtrl+Shift+R")?,
             &shortcut(
                 app,
                 "次の変更ファイル",
