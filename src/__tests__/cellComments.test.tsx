@@ -81,6 +81,13 @@ describe("CSV のセルへのコメント", () => {
     expect(parseComments([{ ...one, place: { ...one.place, values: [["1", "2"]] } }])[0].place).toEqual({ kind: "none" });
   });
 
+  it("TSV にも付けられる", () => {
+    useTabStore.setState({ tabs: [{ ...csv, filePath: "/r/a.tsv", format: "tsv" }] });
+    useCsvStore.getState().setSelection("c", { row: 0, col: 1 }, null);
+    commentOnSelection();
+    expect(useCommentStore.getState().draft).toMatchObject({ filePath: "/r/a.tsv", quote: "店: 東京" });
+  });
+
   it("広い範囲では先頭だけを引用し、省いたことを書く", () => {
     const many = Array.from({ length: 500 }, (_, i) => [`${i}`, "東京", "1"]);
     useCsvStore.getState().setData("c", data(many));

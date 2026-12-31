@@ -4,7 +4,7 @@ import type { Tab } from "../stores/tabStore";
 import type { ReviewScope } from "../types";
 import { useDiffStore } from "../stores/diffStore";
 import { useReviewStore } from "../stores/reviewStore";
-import { pickCells, type CellsPlace } from "./cellPassage";
+import { isCsvTab, pickCells, type CellsPlace } from "./cellPassage";
 import { linesOf } from "./unreadBlocks";
 
 /**
@@ -128,7 +128,7 @@ export function pickPassage(tab: Tab | undefined): Passage | null {
     if (inDiff) return inDiff;
   }
   if (!tab) return null;
-  if (tab.format === "csv" || tab.format === "xlsx") {
+  if (isCsvTab(tab) || tab.format === "xlsx") {
     // 差分が上に重なっているときは、後ろの表で選んだままのセルには付けない
     return useReviewStore.getState().shown || useDiffStore.getState().bases[tab.id] ? null : pickCells(tab);
   }

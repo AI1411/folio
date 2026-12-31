@@ -60,6 +60,9 @@ export function rangeOf(anchor: SelectedCell, focus: SelectedCell | null): CellR
   };
 }
 
+/** CsvViewer で見せている表 */
+export const isCsvTab = ({ format }: Pick<Tab, "format">) => format === "csv" || format === "tsv";
+
 export interface ShownTable {
   sheet: string | null;
   names: string[];
@@ -73,7 +76,7 @@ export interface ShownTable {
 
 /** 表のタブが今出している行と列。表でないか、まだ読み込んでいなければ null */
 export function shownTable(tab: Pick<Tab, "id" | "format">): ShownTable | null {
-  if (tab.format === "csv") {
+  if (isCsvTab(tab)) {
     const state = useCsvStore.getState().tabs[tab.id];
     if (!state?.data) return null;
     const { sortedRows, filteredRows, data } = state;
