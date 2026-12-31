@@ -14,6 +14,7 @@ const IMAGE_EXTS = [
 export function getFileType(filePath: string): FileType {
   const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
   if (ext === "csv" || ext === "tsv") return { label: ext.toUpperCase(), color: "#4ade80" };
+  if (ext === "parquet") return { label: "PQ", color: "#4ade80" };
   if (ext === "pdf") return { label: "PDF", color: "#f87171" };
   if (ext === "md" || ext === "markdown") return { label: "MD", color: "#60a5fa" };
   if (ext === "xlsx" || ext === "xls") return { label: "XLS", color: "#2dd4bf" };

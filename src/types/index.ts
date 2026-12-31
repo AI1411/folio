@@ -1,4 +1,4 @@
-export type FileFormat = "csv" | "tsv" | "pdf" | "markdown" | "xlsx" | "sqlite" | "image" | "text";
+export type FileFormat = "csv" | "tsv" | "pdf" | "markdown" | "xlsx" | "parquet" | "sqlite" | "image" | "text";
 
 export interface FileInfo {
   path: string;
@@ -544,4 +544,19 @@ export interface Profiles {
   rows: number;
   columns: ColumnProfile[];
   elapsed_ms: number;
+}
+
+/** Parquet の列や圧縮方式 (src-tauri/src/parquet_table.rs の ParquetInfo) */
+export interface ParquetInfo {
+  rows: number;
+  row_groups: number;
+  created_by: string | null;
+  columns: {
+    name: string;
+    type: string;
+    nullable: boolean;
+    compression: string;
+    compressed: number;
+    uncompressed: number;
+  }[];
 }

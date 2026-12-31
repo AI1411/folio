@@ -46,7 +46,7 @@ export function parseQuickQuery(input: string, root?: string | null): QuickQuery
   return { text, line: line > 0 ? line - 1 : null };
 }
 
-const TABLE_WITH_ROWS = ["csv", "tsv", "xlsx"];
+const TABLE_WITH_ROWS = ["csv", "tsv", "parquet", "xlsx"];
 
 /** 行番号を指定して移れる形式か。表では、左端に出ている行番号で数える */
 export function canGoToLine(path: string): boolean {

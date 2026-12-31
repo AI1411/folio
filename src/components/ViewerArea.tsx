@@ -18,6 +18,7 @@ import { useDiffStore } from "../stores/diffStore";
 import { useCommentMarks } from "../hooks/useCommentMarks";
 import { usePathLinks, type OpenPath } from "../hooks/usePathLinks";
 import { useTraceView } from "../hooks/useTraceView";
+import { isCsvTab } from "../lib/cellPassage";
 import type { Tab } from "../stores/tabStore";
 
 function renderViewer(tab: Tab, isActive: boolean) {
@@ -29,7 +30,7 @@ function renderViewer(tab: Tab, isActive: boolean) {
   // 追記され続けるファイルでも読んでいる場所や選択を保てるよう、CSV・SQLite・Markdown・テキストは
   // 作り直さずに中身だけを読み直す。ほかの形式は、再読み込みのたびに作り直す
 
-  if (tab.format === "csv" || tab.format === "tsv") {
+  if (isCsvTab(tab)) {
     return <CsvViewer key={tab.id} {...common} reloadCount={tab.reloadCount} />;
   }
   if (tab.format === "pdf") {
