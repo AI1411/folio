@@ -70,6 +70,7 @@ import { finishShown, useReviewedStore } from "./stores/reviewedStore";
 import { useAgentBridge } from "./hooks/useAgentBridge";
 import { isUnresolved } from "./lib/comments";
 import { useReviewPolling } from "./hooks/useReviewPolling";
+import { toggleChart } from "./stores/chartStore";
 import { toggleSummary } from "./stores/summaryStore";
 import { useTreeStore } from "./stores/treeStore";
 import type { Tab } from "./stores/tabStore";
@@ -253,7 +254,7 @@ function activeTab() {
 }
 
 /** 表として見せているか */
-const canSummarize = (tab: Tab | undefined) =>
+const isShownAsTable = (tab: Tab | undefined) =>
   tab !== undefined &&
   (["csv", "tsv", "xlsx"].includes(tab.format ?? "") || useTreeStore.getState().tabs[tab.id]?.shown === "table");
 
@@ -267,7 +268,8 @@ const OTHER_COMMANDS: AppCommand[] = [
 ];
 const FILE_COMMANDS: AppCommand[] = [
   { label: "TypeScript の型と CREATE TABLE を作る", words: "schema type sql ddl 定義", run: () => { const t = activeTab(); if (t) void openSchema(t); } },
-  { label: "列の要約を開閉", words: "summary profile column 空欄 分布 統計", run: () => { if (canSummarize(activeTab())) toggleSummary(); else showInfo("列の要約は、CSV、TSV、Excel、JSON の表で使えます"); } },
+  { label: "列の要約を開閉", words: "summary profile column 空欄 分布 統計", run: () => { if (isShownAsTable(activeTab())) toggleSummary(); else showInfo("列の要約は、CSV、TSV、Excel、JSON の表で使えます"); } },
+  { label: "表とグラフを切り替え", words: "chart graph 折れ線 棒", run: () => { const t = activeTab(); if (t && isShownAsTable(t)) toggleChart(t.id); else showInfo("グラフは、CSV、TSV、Excel、JSON の表で使えます"); } },
   { label: "表示中のファイルのパスをコピー", words: "copy path", run: () => { const t = activeTab(); if (t) copyPath(t.filePath); } },
   { label: "表示中のファイルを Finder で表示", words: "reveal finder", run: () => { const t = activeTab(); if (t) revealPath(t.filePath); } },
 ];

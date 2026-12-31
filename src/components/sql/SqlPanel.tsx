@@ -5,16 +5,22 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { isTableTab, useSqlStore } from "../../stores/sqlStore";
 import { useTabStore } from "../../stores/tabStore";
 import { showError, showInfo } from "../../stores/toastStore";
+import { SQL_CHART, toggleChart, useChartStore } from "../../stores/chartStore";
+import { ChartView } from "../chart/ChartView";
 import { SqlResultTable } from "./SqlResultTable";
 import { SqlTableList } from "./SqlTableList";
 
 const buttonClass = "text-xs px-2 h-6 rounded border shrink-0 disabled:opacity-40";
 const buttonStyle = { borderColor: "var(--border)", color: "var(--text-secondary)" };
 
+/** グラフを出すときの、パネルの高さの下限 */
+const CHART_PANEL_HEIGHT = 520;
+
 /** 開いている表に SQL を実行するパネル。画面の下に出る */
 export function SqlPanel() {
   const { height, query, busy, error, result } = useSqlStore();
   const { setQuery, setHeight, refresh, run, cancel, close, exportResult } = useSqlStore.getState();
+  const chartOpen = useChartStore((s) => s.open[SQL_CHART] ?? false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLElement>(null);
 
@@ -126,6 +132,19 @@ export function SqlPanel() {
           {status}
         </span>
         <button
+          onClick={() => {
+            // 今の高さでは、入力欄の下にグラフを描く場所が残らない
+            if (!chartOpen) setHeight(Math.max(height, CHART_PANEL_HEIGHT));
+            toggleChart(SQL_CHART);
+          }}
+          disabled={!result}
+          aria-pressed={chartOpen}
+          className={buttonClass}
+          style={chartOpen ? { ...buttonStyle, color: "var(--accent)" } : buttonStyle}
+        >
+          グラフ
+        </button>
+        <button
           onClick={() => void handleExport()}
           disabled={!result || busy !== null}
           className={buttonClass}
@@ -163,7 +182,14 @@ export function SqlPanel() {
               {error}
             </div>
           )}
-          {result ? (
+          {result && chartOpen ? (
+            <ChartView
+              chartKey={SQL_CHART}
+              table={result}
+              partial={result.truncated ? `先頭の ${result.rows.length.toLocaleString()} 行だけのグラフです。GROUP BY でまとめると、すべての行から作れます` : null}
+              fileName="result"
+            />
+          ) : result ? (
             // 結果が変わるたびに、並べ替えや列幅を初めからにする
             <SqlResultTable key={result.id} result={result} />
           ) : (

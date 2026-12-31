@@ -15,6 +15,10 @@ import { useSettingsStore, ZOOM_DEFAULT } from "../../stores/settingsStore";
 import { VirtualTable, rowHeightAt } from "./VirtualTable";
 import { FilterPopover } from "./FilterPopover";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
+import { ChartView } from "../chart/ChartView";
+import { toggleChart, useChartStore } from "../../stores/chartStore";
+import { useChartRows } from "../../hooks/useChartRows";
+import { fileStem } from "../../lib/fileStem";
 import { ColumnSummary } from "./ColumnSummary";
 import { toggleSummary, useSummaryStore } from "../../stores/summaryStore";
 import { StatusBar } from "./StatusBar";
@@ -439,6 +443,13 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
   });
 
   const summaryOpen = useSummaryStore((s) => s.isOpen);
+  const chartOpen = useChartStore((s) => s.open[tabId] ?? false);
+  const chartTable = useChartRows(
+    { path: filePath, delimiter: csvDelimiter(filePath) },
+    tabState?.data ?? null,
+    tabState?.sortedRows ?? tabState?.filteredRows ?? null,
+    chartOpen && isActive
+  );
   const applyFilters = (next: FilterCondition[]) => {
     // 行の並びが変わるので、選択を残すと別の行を指してしまう
     useCsvStore.getState().setSelection(tabId, null, null);
@@ -751,7 +762,15 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       )}
 
       <div className="flex flex-1 min-h-0">
-        <VirtualTable
+        {chartOpen ? (
+          chartTable.table ? (
+            <ChartView chartKey={tabId} table={chartTable.table} partial={chartTable.partial} fileName={fileStem(filePath)} />
+          ) : (
+            <div className="flex-1 flex items-center justify-center text-sm" style={{ color: "var(--text-secondary)" }}>
+              {chartTable.error ?? "読み込み中..."}
+            </div>
+          )
+        ) : <VirtualTable
           headers={headers}
           rows={displayRows}
           rowNumbers={rowNumbers}
@@ -781,7 +800,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
           unreadOfRow={marks.unreadOfRow}
           headerUnread={marks.unreadOfFixed(0)}
           visibleRowsRef={marks.visibleRowsRef}
-        />
+        />}
         {summaryOpen && (
           <ColumnSummary
             path={filePath}
@@ -803,6 +822,8 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       <StatusBar
         onSummary={toggleSummary}
         summaryOpen={summaryOpen}
+        onChart={() => toggleChart(tabId)}
+        chartOpen={chartOpen}
         totalRows={meta.total_rows}
         filteredCount={tabState.filteredRows !== null ? tabState.filteredRows.length : null}
         columns={headers.length}
