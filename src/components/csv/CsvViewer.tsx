@@ -18,6 +18,8 @@ import { ActiveFiltersBar } from "./ActiveFiltersBar";
 import { StatusBar } from "./StatusBar";
 import { useTableMarks } from "../../hooks/useTableMarks";
 import { openSchema } from "../../stores/schemaStore";
+import { useCellComments } from "../../hooks/useCellComments";
+import { commentOnCells } from "../../lib/commentOnCells";
 import { useRowCopyMenu } from "./useRowCopyMenu";
 import type { CsvData, CsvChunk, FilterCondition, ScrollPosition } from "../../types";
 import type React from "react";
@@ -446,6 +448,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
     },
     valueAt: (row, col) => displayRows[row]?.[col],
     onSchema: () => void openSchema({ id: tabId, filePath }),
+    commentOn: embedded ? undefined : (range) => commentOnCells({ id: tabId, filePath, format: "csv" }, range),
     filterItems: (row, col) => {
       const value = displayRows[row]?.[col];
       if (!tabState?.data || value === undefined) return [];
@@ -457,6 +460,8 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       });
     },
   });
+
+  const isCommented = useCellComments(embedded ? null : filePath, null);
 
   // 検索ハイライト（Rust search_csv で全行検索）
   const searchIsOpen = useSearchStore((s) => s.isOpen);
@@ -651,8 +656,10 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       showInfo("絞り込みで隠れている行です。絞り込みを解除すると表示できます");
       return;
     }
-    useCsvStore.getState().setSelection(tabId, { row, col: 0 }, { row, col: tab.data!.headers.length - 1 });
-    scrollToRowRef.current?.(row);
+    const end = tab.data!.headers.length - 1;
+    const [left, right] = place.cols ?? [0, end];
+    useCsvStore.getState().setSelection(tabId, { row, col: Math.min(left, end) }, { row, col: Math.min(right, end) });
+    scrollToRowRef.current?.(row, place.cols?.[0]);
   }, [isActive, readyForTrace, jumpSeq, tabId, filePath, embedded]);
 
   const cellMatchSet = useMemo(() => {
@@ -764,6 +771,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
         scrollToRowRef={scrollToRowRef}
         initialScroll={tabState.scroll}
         onScrollKeep={keepScroll}
+        isCommented={isCommented}
         unreadOfRow={marks.unreadOfRow}
         headerUnread={marks.unreadOfFixed(0)}
         visibleRowsRef={marks.visibleRowsRef}

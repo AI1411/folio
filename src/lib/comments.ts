@@ -1,3 +1,5 @@
+import { cellAddress, cellsLabel, parseCellsPlace, redactCells } from "./cellPassage";
+import type { Redactor } from "./redact";
 import type { ReviewScope } from "../types";
 import type { PassagePlace } from "./passage";
 
@@ -45,11 +47,18 @@ export function relocate(comment: Comment, source: string): Pick<Comment, "place
   return { place: moved === 0 ? place : { ...place, from: found + 1, to: place.to + moved }, stale: false };
 }
 
+/** 引用の中の秘密を伏せる。同じ値には同じ印を付けるため、1 度に渡すものには同じ redactor を使う */
+export function redactQuote(comment: Comment, redactor: Redactor): Comment {
+  const { place, quote } = comment;
+  return { ...comment, quote: place.kind === "cells" ? redactCells(place, redactor) : redactor.text(quote) };
+}
+
 const lineRange = ({ from, to }: { from: number; to: number }) => (from === to ? `${from}` : `${from}-${to}`);
 
 export function placeLabel(place: PassagePlace): string {
   if (place.kind === "page") return `${place.page} ページ`;
   if (place.kind === "none") return "";
+  if (place.kind === "cells") return (place.sheet ? `${place.sheet} · ` : "") + cellsLabel(place);
   if (place.kind === "old_lines") {
     const of = place.scope?.kind === "commit" ? `コミット ${place.scope.short} で` : "";
     return place.after ? `${place.base} の ${lineRange(place)} 行目` : `${of}変わる前の ${lineRange(place)} 行目`;
@@ -58,7 +67,13 @@ export function placeLabel(place: PassagePlace): string {
 }
 
 const position = ({ place }: Comment) =>
-  place.kind === "lines" || place.kind === "old_lines" ? place.from : place.kind === "page" ? place.page : Infinity;
+  place.kind === "lines" || place.kind === "old_lines"
+    ? place.from
+    : place.kind === "page"
+      ? place.page
+      : place.kind === "cells"
+        ? place.rows[0]
+        : Infinity;
 
 /** ファイルごとに、付けた順ではなく上から並べる */
 export function groupByFile(comments: Comment[]): [string, Comment[]][] {
@@ -75,6 +90,13 @@ export function shortPath(path: string, root: string | null): string {
 function reference({ place, stale }: Comment, path: string, root: string | null): string {
   if (place.kind === "page") return `${path} の ${place.page} ページ`;
   if (place.kind === "none") return path;
+  const doubt = "（その後に書き換わったため、行番号はずれている可能性があります）";
+  if (place.kind === "cells") {
+    const address = place.sheet !== null && cellAddress(place);
+    const where = place.sheet === null ? "の" : `のシート「${place.sheet}」の${address ? ` ${address}、` : ""}`;
+    const count = place.sheet === null ? "（行番号は見出しの行を除いて数えたもの）" : "";
+    return `${path} ${where} ${cellsLabel(place, true)}${count}${stale ? doubt : ""}`;
+  }
   if (place.kind === "old_lines" && place.after) {
     return `${path} の、${placeLabel(place)}（今のファイルの行番号ではありません）`;
   }
@@ -82,7 +104,7 @@ function reference({ place, stale }: Comment, path: string, root: string | null)
     const old = place.path ? `。当時のパスは ${shortPath(place.path, root)}` : "";
     return `${path} の、${placeLabel(place)}（${place.base} での行番号${old}。今のファイルの行番号ではありません）`;
   }
-  return `${path}:${lineRange(place)}${stale ? "（その後に書き換わったため、行番号はずれている可能性があります）" : ""}`;
+  return `${path}:${lineRange(place)}${stale ? doubt : ""}`;
 }
 
 /** コメントをまとめて、AI エージェントに貼り付ける指示にする */
@@ -92,8 +114,10 @@ export function formatPrompt(comments: Comment[], root: string | null): string {
   const intro = `以下の ${all.length} 件のコメントに対応してください。「>」の行は、コメントを付けた箇所の引用です。`;
   const parts = all.map((c, i) => {
     const quote = splitLines(c.quote);
-    const shown = quote.slice(0, QUOTE_LINES).map((line) => `> ${line}`.trimEnd());
-    if (quote.length > QUOTE_LINES) shown.push(`> …（全 ${quote.length} 行）`);
+    // 表の引用は、作るときに行数を抑えてある
+    const limit = c.place.kind === "cells" ? Infinity : QUOTE_LINES;
+    const shown = quote.slice(0, limit).map((line) => `> ${line}`.trimEnd());
+    if (quote.length > limit) shown.push(`> …（全 ${quote.length} 行）`);
     return `## ${i + 1}. ${reference(c, shortPath(c.filePath, root), root)}\n\n${shown.join("\n")}\n\n${c.body.trim()}`;
   });
   return [relative ? `${intro}\nパスは ${root} からの相対パスです。` : intro, ...parts].join("\n\n") + "\n";
@@ -124,6 +148,7 @@ function parsePlace(v: unknown): PassagePlace {
       };
     }
   }
+  if (isObject(v) && v.kind === "cells") return parseCellsPlace(v) ?? { kind: "none" };
   if (isObject(v) && v.kind === "page" && isCount(v.page)) return { kind: "page", page: v.page };
   return { kind: "none" };
 }

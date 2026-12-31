@@ -21,7 +21,7 @@ export function commentOnSelection(): void {
   } else {
     setOpen(!isOpen);
     if (!isOpen && comments.length === 0) {
-      showInfo("コメントを付ける文章を選んでから、もう一度押してください（Markdown、PDF、テキスト、差分）");
+      showInfo("コメントを付ける文章を選んでから、もう一度押してください（Markdown、PDF、テキスト、差分、表のセル）");
     }
   }
 }
@@ -180,7 +180,7 @@ export function CommentPanel({ onJump }: { onJump: (path: string, place: Passage
       <div className="flex-1 overflow-y-auto">
         {comments.length === 0 && !draft && (
           <p className="px-3 py-3 text-xs" style={{ color: "var(--text-secondary)" }}>
-            Markdown、PDF、テキスト、差分の文章を選び、⇧⌘M か右クリックからコメントを付けます。まとめてコピーすると、AI
+            Markdown、PDF、テキスト、差分の文章か、CSV と Excel のセルを選び、⇧⌘M か右クリックからコメントを付けます。まとめてコピーすると、AI
             エージェントへの指示として貼り付けられます。
           </p>
         )}
