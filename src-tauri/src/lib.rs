@@ -288,6 +288,7 @@ pub fn run() {
             trace_commands::trace_number,
             diff_commands::diff_file,
             git_changes::git_changes,
+            git_changes::git_revisions,
             git_changes::diff_change,
             xlsx_commands::read_xlsx,
             xlsx_commands::read_xlsx_sheet,
