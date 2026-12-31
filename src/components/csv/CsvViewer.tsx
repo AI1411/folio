@@ -15,6 +15,8 @@ import { useSettingsStore, ZOOM_DEFAULT } from "../../stores/settingsStore";
 import { VirtualTable, rowHeightAt } from "./VirtualTable";
 import { FilterPopover } from "./FilterPopover";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
+import { ColumnSummary } from "./ColumnSummary";
+import { toggleSummary, useSummaryStore } from "../../stores/summaryStore";
 import { StatusBar } from "./StatusBar";
 import { useTableMarks } from "../../hooks/useTableMarks";
 import { openSchema } from "../../stores/schemaStore";
@@ -436,6 +438,13 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
     },
   });
 
+  const summaryOpen = useSummaryStore((s) => s.isOpen);
+  const applyFilters = (next: FilterCondition[]) => {
+    // 行の並びが変わるので、選択を残すと別の行を指してしまう
+    useCsvStore.getState().setSelection(tabId, null, null);
+    // 条件が無くなったときは、読み足しながら見せる普段の形に戻す
+    void (next.length > 0 ? applyFiltersWithOptionalSort(next) : handleClearAllFilters());
+  };
   const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
     columnCount: tabState?.data?.headers.length ?? 0,
     selectedAnchor: tabState?.selectedAnchor ?? null,
@@ -453,11 +462,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       const value = displayRows[row]?.[col];
       if (!tabState?.data || value === undefined) return [];
       const cell = { column: tabState.data.headers[col], columnIndex: col, value };
-      return cellFilterItems(cell, tabState.filters, (next) => {
-        // 行の並びが変わるので、選択を残すと別の行を指してしまう
-        useCsvStore.getState().setSelection(tabId, null, null);
-        void applyFiltersWithOptionalSort(next);
-      });
+      return cellFilterItems(cell, tabState.filters, applyFilters);
     },
   });
 
@@ -745,42 +750,59 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
         </div>
       )}
 
-      <VirtualTable
-        headers={headers}
-        rows={displayRows}
-        rowNumbers={rowNumbers}
-        totalRows={totalRowsForTable}
-        columnWidths={tabState.columnWidths}
-        sort={tabState.sort}
-        pinnedCount={tabState.pinnedCount}
-        selectedAnchor={tabState.selectedAnchor}
-        selectedFocus={tabState.selectedFocus}
-        filters={tabState.filters}
-        onSort={handleSort}
-        onColumnResize={(ci, w) =>
-          useCsvStore.getState().setColumnWidth(tabId, ci, w)
-        }
-        onPin={(count) => useCsvStore.getState().setPinnedCount(tabId, count)}
-        onSelect={(anchor, focus) => useCsvStore.getState().setSelection(tabId, anchor, focus)}
-        loadRows={loadRows}
-        onCellClick={handleCellClick}
-        onRowContextMenu={onRowContextMenu}
-        onScrollEnd={handleScrollEnd}
-        onFilterClick={handleFilterClick}
-        getCellStyle={getCellStyleSearch}
-        scrollToRowRef={scrollToRowRef}
-        initialScroll={tabState.scroll}
-        onScrollKeep={keepScroll}
-        isCommented={isCommented}
-        unreadOfRow={marks.unreadOfRow}
-        headerUnread={marks.unreadOfFixed(0)}
-        visibleRowsRef={marks.visibleRowsRef}
-      />
+      <div className="flex flex-1 min-h-0">
+        <VirtualTable
+          headers={headers}
+          rows={displayRows}
+          rowNumbers={rowNumbers}
+          totalRows={totalRowsForTable}
+          columnWidths={tabState.columnWidths}
+          sort={tabState.sort}
+          pinnedCount={tabState.pinnedCount}
+          selectedAnchor={tabState.selectedAnchor}
+          selectedFocus={tabState.selectedFocus}
+          filters={tabState.filters}
+          onSort={handleSort}
+          onColumnResize={(ci, w) =>
+            useCsvStore.getState().setColumnWidth(tabId, ci, w)
+          }
+          onPin={(count) => useCsvStore.getState().setPinnedCount(tabId, count)}
+          onSelect={(anchor, focus) => useCsvStore.getState().setSelection(tabId, anchor, focus)}
+          loadRows={loadRows}
+          onCellClick={handleCellClick}
+          onRowContextMenu={onRowContextMenu}
+          onScrollEnd={handleScrollEnd}
+          onFilterClick={handleFilterClick}
+          getCellStyle={getCellStyleSearch}
+          scrollToRowRef={scrollToRowRef}
+          initialScroll={tabState.scroll}
+          onScrollKeep={keepScroll}
+          isCommented={isCommented}
+          unreadOfRow={marks.unreadOfRow}
+          headerUnread={marks.unreadOfFixed(0)}
+          visibleRowsRef={marks.visibleRowsRef}
+        />
+        {summaryOpen && (
+          <ColumnSummary
+            path={filePath}
+            delimiter={csvDelimiter(filePath)}
+            sheet={null}
+            version={reloadCount}
+            names={headers}
+            filterNames={headers}
+            filters={tabState.filters}
+            isActive={isActive}
+            onFilter={applyFilters}
+          />
+        )}
+      </div>
 
       {rowCopyMenu}
 
       {/* ステータスバー */}
       <StatusBar
+        onSummary={toggleSummary}
+        summaryOpen={summaryOpen}
         totalRows={meta.total_rows}
         filteredCount={tabState.filteredRows !== null ? tabState.filteredRows.length : null}
         columns={headers.length}

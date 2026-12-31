@@ -515,3 +515,33 @@ export interface ChangeList {
 export type DiffResult =
   | { kind: "text"; base: string; lines: DiffLine[] }
   | { kind: "table"; base: string; table: TableDiff };
+
+/** 列 1 つの要約 (src-tauri/src/column_profile.rs の Profile) */
+export interface ColumnProfile {
+  /** 何列目か (0 始まり) */
+  index: number;
+  kind: "number" | "date" | "text" | "empty";
+  blank: number;
+  distinct: number;
+  /** 種類が多すぎて、distinct より多いことしか分からない */
+  distinct_capped: boolean;
+  /** ファイルに書かれたままの値 */
+  min: string | null;
+  max: string | null;
+  mean: number | null;
+  /** from と to が同じなら、その値だけの棒 */
+  bins: { from: number; to: number; count: number }[];
+  /** 2 回以上出てくる値。多い順 */
+  top: { value: string; count: number }[];
+  /** 数値の列に混ざっている、数値でない値の数と例 */
+  odd: number;
+  odd_values: { value: string; count: number }[];
+  /** 前後に空白のある値の数 */
+  padded: number;
+}
+
+export interface Profiles {
+  rows: number;
+  columns: ColumnProfile[];
+  elapsed_ms: number;
+}
