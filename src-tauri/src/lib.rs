@@ -1,5 +1,6 @@
 pub mod agent;
 mod agent_sql;
+mod chart_image;
 pub mod cli;
 pub mod cli_install_commands;
 mod column_profile;
@@ -306,6 +307,8 @@ pub fn run() {
             xlsx_commands::export_xlsx_sheet_as_csv,
             file_watcher_commands::watch_file,
             file_watcher_commands::unwatch_file,
+            chart_image::copy_png,
+            chart_image::save_png,
             persistence_commands::save_app_data,
             persistence_commands::load_app_data,
             read_marks_commands::diff_since_read,
