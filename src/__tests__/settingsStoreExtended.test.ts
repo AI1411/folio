@@ -67,6 +67,7 @@ describe("parseSettings (保存された設定の検査)", () => {
       markdownSettings: { defaultView: "preview" },
       restoreSession: true,
       agentAccess: false,
+      redactQuotes: false,
       markChanges: true,
       traceOnClick: true,
       sidebarWidth: 600,

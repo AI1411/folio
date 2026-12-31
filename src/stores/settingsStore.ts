@@ -33,6 +33,8 @@ interface SettingsState {
   traceOnClick: boolean;
   /** AI エージェントが、コメントを読んだりファイルを開いたりするのを許す */
   agentAccess: boolean;
+  /** コメントをまとめてコピーするとき、引用の秘密を伏せる */
+  redactQuotes: boolean;
   /** 利用者がドラッグで決めたサイドバーの幅 (px)。null なら表示中の内容に合わせた既定の幅 */
   sidebarWidth: number | null;
   setTheme: (theme: Theme) => void;
@@ -48,6 +50,7 @@ interface SettingsState {
   setMarkChanges: (markChanges: boolean) => void;
   setTraceOnClick: (traceOnClick: boolean) => void;
   setAgentAccess: (agentAccess: boolean) => void;
+  setRedactQuotes: (redactQuotes: boolean) => void;
   setSidebarWidth: (width: number | null) => void;
   loadFromDisk: () => Promise<void>;
   saveToDisk: () => Promise<void>;
@@ -72,6 +75,7 @@ interface PersistedSettings {
   markChanges: boolean;
   traceOnClick: boolean;
   agentAccess: boolean;
+  redactQuotes: boolean;
   sidebarWidth: number | null;
 }
 
@@ -89,6 +93,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   markChanges: true,
   traceOnClick: true,
   agentAccess: false,
+  redactQuotes: false,
   sidebarWidth: null,
 };
 
@@ -139,6 +144,7 @@ export function parseSettings(value: unknown): PersistedSettings {
     markChanges: typeof s.markChanges === "boolean" ? s.markChanges : DEFAULT_SETTINGS.markChanges,
     traceOnClick: typeof s.traceOnClick === "boolean" ? s.traceOnClick : DEFAULT_SETTINGS.traceOnClick,
     agentAccess: s.agentAccess === true,
+    redactQuotes: s.redactQuotes === true,
     sidebarWidth:
       typeof s.sidebarWidth === "number" && Number.isFinite(s.sidebarWidth) ? clampSidebar(s.sidebarWidth) : null,
   };
@@ -214,6 +220,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
   },
 
+  setRedactQuotes: (redactQuotes) => {
+    set({ redactQuotes });
+    get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
+  },
+
   setSidebarWidth: (width) => {
     set({ sidebarWidth: width === null ? null : clampSidebar(width) });
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
@@ -247,6 +258,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       markChanges: s.markChanges,
       traceOnClick: s.traceOnClick,
       agentAccess: s.agentAccess,
+      redactQuotes: s.redactQuotes,
       sidebarWidth: s.sidebarWidth,
     };
     await invoke("save_app_data", {

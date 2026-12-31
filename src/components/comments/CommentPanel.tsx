@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { groupByFile, isUnresolved, placeLabel, shortPath, type Comment } from "../../lib/comments";
 import { pickPassage, type PassagePlace } from "../../lib/passage";
 import { useCommentStore } from "../../stores/commentStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { useFolderStore } from "../../stores/folderStore";
 import { useTabStore } from "../../stores/tabStore";
 import { showInfo } from "../../stores/toastStore";
@@ -134,6 +135,7 @@ export function CommentPanel({ onJump }: { onJump: (path: string, place: Passage
   const { comments, draft, draftBody } = useCommentStore();
   const { setOpen, setDraftBody, cancelDraft, addDraft, clear, clearResolved, copyAll } = useCommentStore.getState();
   const root = useFolderStore((s) => s.root);
+  const redactQuotes = useSettingsStore((s) => s.redactQuotes);
   const unresolved = comments.filter(isUnresolved).length;
   const resolved = comments.length - unresolved;
 
@@ -201,6 +203,15 @@ export function CommentPanel({ onJump }: { onJump: (path: string, place: Passage
       </div>
       {comments.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 py-2 shrink-0 border-t" style={{ borderColor: "var(--border-color)" }}>
+          <label className="w-full flex items-center gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+            <input
+              type="checkbox"
+              checked={redactQuotes}
+              onChange={(e) => useSettingsStore.getState().setRedactQuotes(e.target.checked)}
+              style={{ accentColor: "var(--accent)" }}
+            />
+            引用の API キーやメールアドレスなどを伏せる
+          </label>
           <button className={buttonClass} style={buttonStyle} onClick={clear}>すべて消す</button>
           {resolved > 0 && (
             <button className={buttonClass} style={buttonStyle} onClick={clearResolved}>対応済みを消す</button>
