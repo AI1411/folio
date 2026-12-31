@@ -19,6 +19,8 @@ import { ChartView } from "../chart/ChartView";
 import { toggleChart, useChartStore } from "../../stores/chartStore";
 import { useChartRows } from "../../hooks/useChartRows";
 import { fileStem } from "../../lib/fileStem";
+import { ParquetInfoDialog } from "./ParquetInfoDialog";
+import { isParquetPath } from "../../lib/fileCommands";
 import { ColumnSummary } from "./ColumnSummary";
 import { toggleSummary, useSummaryStore } from "../../stores/summaryStore";
 import { StatusBar } from "./StatusBar";
@@ -442,6 +444,9 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
     },
   });
 
+  const isParquet = isParquetPath(filePath);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const closeInfo = useCallback(() => setInfoOpen(false), []);
   const summaryOpen = useSummaryStore((s) => s.isOpen);
   const chartOpen = useChartStore((s) => s.open[tabId] ?? false);
   const chartTable = useChartRows(
@@ -819,6 +824,7 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
       {rowCopyMenu}
 
       {/* ステータスバー */}
+      {infoOpen && <ParquetInfoDialog path={filePath} onClose={closeInfo} />}
       <StatusBar
         onSummary={toggleSummary}
         summaryOpen={summaryOpen}
@@ -827,8 +833,9 @@ export function CsvViewer({ tabId, filePath, isActive = true, reloadCount = 0, e
         totalRows={meta.total_rows}
         filteredCount={tabState.filteredRows !== null ? tabState.filteredRows.length : null}
         columns={headers.length}
-        encoding={meta.encoding}
-        delimiter={embedded ? undefined : meta.delimiter}
+        encoding={isParquet ? undefined : meta.encoding}
+        delimiter={embedded || isParquet ? undefined : meta.delimiter}
+        onInfo={isParquet ? () => setInfoOpen(true) : undefined}
         loadedRows={
           tabState.sortedRows
             ? tabState.sortedRows.length

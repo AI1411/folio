@@ -59,6 +59,8 @@ interface StatusBarProps {
   /** 合計などを計算する値。画面に出ている順に並べる */
   displayRows: string[][];
   onExport?: () => void;
+  /** 列の型や圧縮方式を出す (Parquet) */
+  onInfo?: () => void;
   /** 「列の要約」を開閉する */
   onSummary?: () => void;
   summaryOpen?: boolean;
@@ -78,6 +80,7 @@ export function StatusBar({
   selectedFocus,
   displayRows,
   onExport,
+  onInfo,
   onSummary,
   summaryOpen,
   onChart,
@@ -135,6 +138,15 @@ export function StatusBar({
             </>
           )}
         </>
+      )}
+      {onInfo && (
+        <button
+          onClick={onInfo}
+          className="shrink-0 px-1.5 rounded hover:bg-[var(--bg-hover)]"
+          title="列の型、圧縮方式、大きさを出す"
+        >
+          Parquet の情報
+        </button>
       )}
       {onSummary && (
         <button
