@@ -2,6 +2,7 @@ pub mod agent;
 mod agent_sql;
 pub mod cli;
 pub mod cli_install_commands;
+mod column_profile;
 pub mod csv_commands;
 pub mod diff_commands;
 pub mod dir_commands;
@@ -240,6 +241,7 @@ pub fn run() {
         .manage(csv_commands::CsvCache::default())
         .manage(sql_commands::SqlState::default())
         .manage(agent_sql::AgentSql::default())
+        .manage(column_profile::ProfileState::default())
         .manage(sqlite_commands::SqliteState::default())
         .manage(read_marks_commands::ReadMarksState::default())
         .manage(Mutex::new(PendingOpenPaths {
@@ -255,6 +257,8 @@ pub fn run() {
             agent_sql::agent_tables,
             agent_sql::agent_query,
             agent_sql::release_agent_tables,
+            column_profile::profile_columns,
+            column_profile::cancel_profile,
             cli_install_commands::is_cli_installed,
             cli_install_commands::install_cli,
             csv_commands::detect_encoding,

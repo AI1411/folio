@@ -9,6 +9,8 @@ import { useCellComments } from "../../hooks/useCellComments";
 import { commentOnCells } from "../../lib/commentOnCells";
 import { useRowCopyMenu } from "../csv/useRowCopyMenu";
 import { StatusBar } from "../csv/StatusBar";
+import { ColumnSummary } from "../csv/ColumnSummary";
+import { toggleSummary, useSummaryStore } from "../../stores/summaryStore";
 import { SheetTabs } from "./SheetTabs";
 import { getCellStyleByType } from "./CellFormatter";
 import { useXlsxStore } from "../../stores/xlsxStore";
@@ -21,7 +23,7 @@ import { buildRegex } from "../../lib/searchHighlight";
 import { cellFilterItems, putFilter } from "../../lib/cellFilter";
 import { xlsxCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
-import { xlsxHeaders, xlsxView } from "../../lib/xlsxView";
+import { xlsxColumnNames, xlsxHeaders, xlsxView } from "../../lib/xlsxView";
 import type { CellMatch } from "../../stores/searchStore";
 import { currentPlace, useTraceStore } from "../../stores/traceStore";
 import type { XlsxInfo, XlsxSheetData, XlsxCell, FilterCondition, ScrollPosition } from "../../types";
@@ -346,6 +348,13 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     },
   });
 
+  const summaryOpen = useSummaryStore((s) => s.isOpen);
+  const columnNames = useMemo(() => (sheetData ? xlsxColumnNames(sheetData) : []), [sheetData]);
+  const applyFilters = (next: FilterCondition[]) => {
+    // 行の並びが変わるので、選択を残すと別の行を指してしまう
+    useXlsxStore.getState().setSelection(tabId, null, null);
+    useXlsxStore.getState().setFilters(tabId, next);
+  };
   const isCommented = useCellComments(filePath, tab?.activeSheetName ?? null);
   const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
     columnCount: headers.length,
@@ -365,11 +374,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     filterItems: (row, col) => {
       if (!displayRows[row]) return [];
       const cell = { column: headers[col], columnIndex: col, value: displayRows[row][col] ?? "" };
-      return cellFilterItems(cell, filters, (next) => {
-        // 行の並びが変わるので、選択を残すと別の行を指してしまう
-        useXlsxStore.getState().setSelection(tabId, null, null);
-        useXlsxStore.getState().setFilters(tabId, next);
-      });
+      return cellFilterItems(cell, filters, applyFilters);
     },
   });
 
@@ -491,39 +496,54 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
           {tab.sheetData.total_rows.toLocaleString()} 行 × {tab.sheetData.total_cols.toLocaleString()} 列）
         </div>
       )}
-      <VirtualTable
-        headers={headers}
-        rows={displayRows}
-        rowNumbers={rowNumbers}
-        totalRows={displayRows.length}
-        columnWidths={tab.columnWidths}
-        layoutKey={tab.activeSheetName ?? ""}
-        sort={
-          tab.sort
-            ? { columnIndex: tab.sort.columnIndex, direction: tab.sort.direction }
-            : null
-        }
-        pinnedCount={freezeCols}
-        selectedAnchor={tab.selectedAnchor}
-        selectedFocus={tab.selectedFocus}
-        onSort={handleSort}
-        onColumnResize={handleColumnResize}
-        onCellClick={handleCellClick}
-        onSelect={(anchor, focus) => useXlsxStore.getState().setSelection(tabId, anchor, focus)}
-        onRowContextMenu={onRowContextMenu}
-        frozenRows={frozenDisplayRows}
-        frozenRowCount={freezeRowCount}
-        getCellStyle={getCellStyleComposed}
-        scrollToRowRef={scrollToRowRef}
-        filters={filters}
-        onFilterClick={handleFilterClick}
-        initialScroll={tab.scroll}
-        onScrollKeep={keepScroll}
-        isCommented={isCommented}
-        unreadOfRow={marks.unreadOfRow}
-        unreadOfFrozen={marks.unreadOfFixed}
-        visibleRowsRef={marks.visibleRowsRef}
-      />
+      <div className="flex flex-1 min-h-0">
+        <VirtualTable
+          headers={headers}
+          rows={displayRows}
+          rowNumbers={rowNumbers}
+          totalRows={displayRows.length}
+          columnWidths={tab.columnWidths}
+          layoutKey={tab.activeSheetName ?? ""}
+          sort={
+            tab.sort
+              ? { columnIndex: tab.sort.columnIndex, direction: tab.sort.direction }
+              : null
+          }
+          pinnedCount={freezeCols}
+          selectedAnchor={tab.selectedAnchor}
+          selectedFocus={tab.selectedFocus}
+          onSort={handleSort}
+          onColumnResize={handleColumnResize}
+          onCellClick={handleCellClick}
+          onSelect={(anchor, focus) => useXlsxStore.getState().setSelection(tabId, anchor, focus)}
+          onRowContextMenu={onRowContextMenu}
+          frozenRows={frozenDisplayRows}
+          frozenRowCount={freezeRowCount}
+          getCellStyle={getCellStyleComposed}
+          scrollToRowRef={scrollToRowRef}
+          filters={filters}
+          onFilterClick={handleFilterClick}
+          initialScroll={tab.scroll}
+          onScrollKeep={keepScroll}
+          isCommented={isCommented}
+          unreadOfRow={marks.unreadOfRow}
+          unreadOfFrozen={marks.unreadOfFixed}
+          visibleRowsRef={marks.visibleRowsRef}
+        />
+        {summaryOpen && (
+          <ColumnSummary
+            path={filePath}
+            delimiter={null}
+            sheet={tab.sheetData.name}
+            version={0}
+            names={columnNames}
+            filterNames={headers}
+            filters={filters}
+            isActive={isActive}
+            onFilter={applyFilters}
+          />
+        )}
+      </div>
       {rowCopyMenu}
       {filterPopover && (
         <FilterPopover
@@ -539,6 +559,8 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         />
       )}
       <StatusBar
+        onSummary={toggleSummary}
+        summaryOpen={summaryOpen}
         totalRows={tab.sheetData.total_rows}
         filteredCount={filters.length > 0 ? displayRows.length : null}
         columns={tab.sheetData.total_cols}

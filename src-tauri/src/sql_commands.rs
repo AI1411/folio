@@ -272,7 +272,7 @@ const MAX_EXACT_INTEGER: i64 = 1 << 53;
 
 /// CSV のセルを数値として読む。数値にすると元の文字を復元できなくなるもの
 /// ("007" や "+81..." のような番号、桁が多すぎる値) は None を返し、文字のまま残す。
-fn csv_number(cell: &str) -> Option<Value> {
+pub(crate) fn csv_number(cell: &str) -> Option<Value> {
     let number = try_parse_entire_number(cell)?;
     let s = cell.trim();
     let s = s.strip_prefix(['¥', '$', '€', '£']).unwrap_or(s);
@@ -312,6 +312,19 @@ fn csv_number(cell: &str) -> Option<Value> {
         .skip_while(|c| *c == '0')
         .count();
     (significant <= 15).then_some(Value::Real(number))
+}
+
+/// Excel のシートの見出しの行。固定行があればその最後の行、無ければ文字だけの 1 行目。
+/// どちらでもなければ、見出しの無い表とみなす
+pub(crate) fn header_row(cells: &[(usize, usize, XlsxCell)], frozen_rows: usize) -> Option<usize> {
+    if frozen_rows > 0 {
+        return Some(frozen_rows - 1);
+    }
+    cells
+        .iter()
+        .take_while(|(row, ..)| *row == 0)
+        .all(|(_, _, cell)| cell.cell_type == "string")
+        .then_some(0)
 }
 
 fn xlsx_value(cell: XlsxCell) -> Value {
@@ -945,17 +958,8 @@ impl Engine {
         if cols == 0 {
             return Err("シートにデータがありません".to_string());
         }
-        // 見出しの行は、固定行があればその最後の行。無ければ、文字だけの 1 行目。
-        // どちらでもなければ見出しの無い表とみなし、列の英字を名前にする
-        let header_row = if frozen_rows > 0 {
-            Some(frozen_rows - 1)
-        } else {
-            cells
-                .iter()
-                .take_while(|(row, ..)| *row == 0)
-                .all(|(_, _, cell)| cell.cell_type == "string")
-                .then_some(0)
-        };
+        // 見出しが無ければ、列の英字を名前にする
+        let header_row = header_row(&cells, frozen_rows);
         let mut headers: Vec<String> = (0..cols).map(column_letters).collect();
         let first_row = header_row.map_or(0, |row| row + 1);
         let mut kinds = vec![ColumnKind::default(); cols];

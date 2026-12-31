@@ -59,6 +59,9 @@ interface StatusBarProps {
   /** 合計などを計算する値。画面に出ている順に並べる */
   displayRows: string[][];
   onExport?: () => void;
+  /** 「列の要約」を開閉する */
+  onSummary?: () => void;
+  summaryOpen?: boolean;
 }
 
 export function StatusBar({
@@ -72,6 +75,8 @@ export function StatusBar({
   selectedFocus,
   displayRows,
   onExport,
+  onSummary,
+  summaryOpen,
 }: StatusBarProps) {
   const focus = selectedFocus ?? selectedAnchor;
   const stats = selectedAnchor && focus ? computeStats(displayRows, selectedAnchor, focus) : null;
@@ -126,10 +131,21 @@ export function StatusBar({
           )}
         </>
       )}
+      {onSummary && (
+        <button
+          onClick={onSummary}
+          aria-pressed={summaryOpen}
+          className="ml-auto shrink-0 px-1.5 rounded hover:bg-[var(--bg-hover)]"
+          style={summaryOpen ? { color: "var(--accent)" } : undefined}
+          title="列ごとの空欄、値の種類、分布を出す"
+        >
+          列の要約
+        </button>
+      )}
       {onExport && (
         <button
           onClick={onExport}
-          className="ml-auto shrink-0 px-1.5 rounded hover:bg-[var(--bg-hover)]"
+          className={`${onSummary ? "" : "ml-auto "}shrink-0 px-1.5 rounded hover:bg-[var(--bg-hover)]`}
           title="CSV ファイルに書き出す（並べ替えは反映しません）"
         >
           CSVエクスポート

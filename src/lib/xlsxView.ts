@@ -1,6 +1,7 @@
 import type { FilterCondition, XlsxCell, XlsxSheetData } from "../types";
 import { columnLetter } from "./columnLetter";
 import { compareForSort } from "./compareCellValues";
+import { findHeaderRow } from "./rowFormats";
 
 function sortKey(cell: XlsxCell | undefined): string {
   if (!cell) return "";
@@ -28,6 +29,12 @@ function matchesFilter(value: string, cond: FilterCondition): boolean {
 /** 表示する列の見出し (A、B、C…) */
 export function xlsxHeaders(sheet: XlsxSheetData | null | undefined): string[] {
   return Array.from({ length: sheet?.loaded_cols ?? sheet?.total_cols ?? 0 }, (_, i) => columnLetter(i));
+}
+
+/** 見出しの行に書かれた列の名前。無い列は A、B、C… */
+export function xlsxColumnNames(sheet: XlsxSheetData): string[] {
+  const header = findHeaderRow(sheet.rows, sheet.freeze_pane.rows);
+  return xlsxHeaders(sheet).map((letter, c) => (header && sheet.rows[header - 1][c]?.value.trim()) || letter);
 }
 
 export interface XlsxView {

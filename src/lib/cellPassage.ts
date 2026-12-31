@@ -4,8 +4,7 @@ import { useXlsxStore } from "../stores/xlsxStore";
 import { columnLetter } from "./columnLetter";
 import type { Passage } from "./passage";
 import type { Redactor } from "./redact";
-import { findHeaderRow } from "./rowFormats";
-import { xlsxHeaders, xlsxView } from "./xlsxView";
+import { xlsxColumnNames, xlsxView } from "./xlsxView";
 
 /** 広い範囲を選んだときに、控える行と列の上限 */
 export const MAX_CELL_ROWS = 20;
@@ -98,10 +97,9 @@ export function shownTable(tab: Pick<Tab, "id" | "format">): ShownTable | null {
     const sheet = state?.sheetData;
     if (!sheet) return null;
     const { rows, rowNumbers } = xlsxView(sheet, state.filters, state.sort);
-    const header = findHeaderRow(sheet.rows, sheet.freeze_pane.rows);
     return {
       sheet: sheet.name,
-      names: xlsxHeaders(sheet).map((letter, c) => (header && sheet.rows[header - 1][c]?.value.trim()) || letter),
+      names: xlsxColumnNames(sheet),
       rowAt: (i) => rows[i]?.map((cell) => cell.value),
       rowNumberAt: (i) => rowNumbers[i],
       selection: state.selectedAnchor && rangeOf(state.selectedAnchor, state.selectedFocus),
