@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { isImeKey } from "../../lib/keyboard";
 import { useSettingsStore } from "../../stores/settingsStore";
@@ -8,18 +8,26 @@ import { showError, showInfo } from "../../stores/toastStore";
 import { SQL_CHART, toggleChart, useChartStore } from "../../stores/chartStore";
 import { ChartView } from "../chart/ChartView";
 import { SqlResultTable } from "./SqlResultTable";
+import { tableProblems, type SqlTableRef } from "../../lib/sqlTables";
+import { useSqlLibraryStore } from "../../stores/sqlLibraryStore";
+import { SavedSqlList, SqlHistory } from "./SqlLibrary";
 import { SqlTableList } from "./SqlTableList";
 
 const buttonClass = "text-xs px-2 h-6 rounded border shrink-0 disabled:opacity-40";
 const buttonStyle = { borderColor: "var(--border)", color: "var(--text-secondary)" };
 
+type Side = "tables" | "history" | "saved";
+const SIDES: [Side, string][] = [["tables", "表"], ["history", "履歴"], ["saved", "保存済み"]];
+const noticeClass = "flex items-center gap-2 px-3 py-1 text-xs shrink-0 border-b";
+const noticeStyle = { borderColor: "var(--border-color)", color: "var(--text-secondary)" };
+
 /** グラフを出すときの、パネルの高さの下限 */
 const CHART_PANEL_HEIGHT = 520;
 
 /** 開いている表に SQL を実行するパネル。画面の下に出る */
-export function SqlPanel() {
-  const { height, query, busy, error, result } = useSqlStore();
-  const { setQuery, setHeight, refresh, run, cancel, close, exportResult } = useSqlStore.getState();
+export function SqlPanel({ onOpenPath }: { onOpenPath?: (path: string) => void } = {}) {
+  const { height, query, busy, error, result, tables, recalled, stash } = useSqlStore();
+  const { setQuery, setHeight, refresh, run, cancel, close, exportResult, recall, restoreStash } = useSqlStore.getState();
   const chartOpen = useChartStore((s) => s.open[SQL_CHART] ?? false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -35,7 +43,16 @@ export function SqlPanel() {
 
   useEffect(() => {
     inputRef.current?.focus();
+    void useSqlLibraryStore.getState().loadFromDisk();
   }, []);
+
+  const [side, setSide] = useState<Side>("tables");
+  const recallAndFocus = (sql: string, refs: SqlTableRef[]) => {
+    recall(sql, refs);
+    inputRef.current?.focus();
+  };
+  const { missing, renamed } = useMemo(() => tableProblems(query, recalled, tables), [query, recalled, tables]);
+  const missingPaths = [...new Set(missing.map((t) => t.path))];
 
   /** 範囲を選んでいれば、その部分だけを実行する */
   const execute = () => {
@@ -157,7 +174,28 @@ export function SqlPanel() {
         </button>
       </div>
       <div className="flex flex-1 min-h-0">
-        <SqlTableList onInsert={insert} />
+        <div
+          className="w-60 shrink-0 flex flex-col border-r min-h-0"
+          style={{ borderColor: "var(--border-color)", backgroundColor: "var(--sidebar-bg)" }}
+        >
+          <div role="tablist" aria-label="左の一覧" className="flex shrink-0 border-b text-xs" style={{ borderColor: "var(--border-color)" }}>
+            {SIDES.map(([value, label]) => (
+              <button
+                key={value}
+                role="tab"
+                aria-selected={side === value}
+                onClick={() => setSide(value)}
+                className="flex-1 h-7"
+                style={side === value ? { color: "var(--accent)", boxShadow: "inset 0 -2px 0 var(--accent)" } : { color: "var(--text-secondary)" }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {side === "tables" && <SqlTableList onInsert={insert} />}
+          {side === "history" && <SqlHistory onRecall={recallAndFocus} />}
+          {side === "saved" && <SavedSqlList onRecall={recallAndFocus} />}
+        </div>
         <div className="flex-1 min-w-0 flex flex-col">
           <textarea
             ref={inputRef}
@@ -177,6 +215,27 @@ export function SqlPanel() {
             className="w-full h-28 shrink-0 px-3 py-2 font-mono text-[0.929rem] resize-none outline-none border-b"
             style={{ backgroundColor: "var(--viewer-bg)", borderColor: "var(--border-color)", color: "var(--text-primary)" }}
           />
+          {stash !== null && (
+            <div className={noticeClass} style={noticeStyle}>
+              <span className="flex-1">書きかけの SQL を控えました。履歴の「未実行」にもあります</span>
+              <button className={buttonClass} style={buttonStyle} onClick={() => { restoreStash(); inputRef.current?.focus(); }}>書きかけに戻す</button>
+            </div>
+          )}
+          {missing.length > 0 && (
+            <div role="status" className={noticeClass} style={noticeStyle}>
+              <span className="flex-1 truncate" title={missingPaths.join("\n")} style={{ color: "var(--warn)" }}>
+                開いていない表があります: {missing.map((t) => `${t.name}（${t.path.split("/").pop()}）`).join("、")}
+              </span>
+              {onOpenPath && (
+                <button className={buttonClass} style={buttonStyle} onClick={() => missingPaths.forEach((path) => onOpenPath(path))}>ファイルを開く</button>
+              )}
+            </div>
+          )}
+          {renamed.length > 0 && (
+            <div role="status" className={noticeClass} style={{ ...noticeStyle, color: "var(--warn)" }}>
+              表の名前が、書いたときと違います: {renamed.map(({ from, to }) => `${from} は ${to}`).join("、")}
+            </div>
+          )}
           {error && (
             <div role="alert" className="px-3 py-1.5 text-xs shrink-0 break-words" style={{ color: "var(--danger)" }}>
               {error}

@@ -10,10 +10,14 @@ import {
 } from "../lib/sqlCommands";
 import { csvDelimiter } from "../lib/csvDelimiter";
 import { isJsonTablePath } from "../lib/textFormats";
+import { usedTables, type SqlTableRef } from "../lib/sqlTables";
+import { useSqlLibraryStore } from "./sqlLibraryStore";
 import { useSqliteStore } from "./sqliteStore";
 import { useTabStore, type Tab } from "./tabStore";
 import { useXlsxStore } from "./xlsxStore";
 
+/** 中止したときのエラー (src-tauri/src/sql_commands.rs) */
+const CANCELLED = "中止しました";
 export const MIN_SQL_PANEL_HEIGHT = 160;
 
 export type SqlTableDetail =
@@ -33,6 +37,14 @@ interface SqlState {
   error: string | null;
   /** 表示中の結果と、それを出した SQL */
   result: (SqlResult & { id: number; query: string }) | null;
+  /** 履歴などから呼び出した SQL を書いたときの表 */
+  recalled: SqlTableRef[];
+  /** 呼び出す前に入力欄にあった、書きかけの SQL */
+  stash: string | null;
+  /** 履歴などの SQL を、実行せずに入力欄に入れる */
+  recall: (sql: string, tables: SqlTableRef[]) => void;
+  /** 書きかけの SQL を入力欄に戻す */
+  restoreStash: () => void;
   setHeight: (height: number) => void;
   setQuery: (query: string) => void;
   open: () => void;
@@ -68,6 +80,19 @@ export function writtenSql(): string | undefined {
   return query.trim() === "" || query === offeredSql ? undefined : query;
 }
 
+/** 開いている表と、呼び出した SQL が使う、まだ開いていない表 */
+export function knownTables(): SqlTableRef[] {
+  const { tables, recalled } = useSqlStore.getState();
+  return [...tables, ...recalled.filter((r) => !tables.some((t) => t.name === r.name))];
+}
+
+/** 入力欄にあり、履歴にも保存した中にも無い SQL */
+function unsavedSql(): string | null {
+  const sql = writtenSql()?.trim();
+  const { history, saved } = useSqlLibraryStore.getState();
+  return sql && ![...history, ...saved].some((item) => item.sql === sql) ? sql : null;
+}
+
 export const useSqlStore = create<SqlState>((set, get) => {
   // 閉じたり開き直したりした後に届いた、古い一覧や列を捨てるための番号
   let generation = 0;
@@ -97,6 +122,19 @@ export const useSqlStore = create<SqlState>((set, get) => {
     busy: null,
     error: null,
     result: null,
+    recalled: [],
+    stash: null,
+
+    recall: (sql, recalled) => {
+      const unsaved = unsavedSql();
+      // 続けて別のものを呼び出しても失われないように、履歴にも控える
+      if (unsaved) useSqlLibraryStore.getState().record(unsaved, usedTables(unsaved, knownTables()), "draft");
+      set((s) => ({ query: sql, recalled, error: null, stash: unsaved ?? s.stash }));
+    },
+    restoreStash: () => {
+      const { stash } = get();
+      if (stash !== null) set({ query: stash, stash: null });
+    },
 
     setHeight: (height) => set({ height: Math.max(MIN_SQL_PANEL_HEIGHT, Math.round(height)) }),
     setQuery: (query) => set({ query }),
@@ -150,12 +188,16 @@ export const useSqlStore = create<SqlState>((set, get) => {
 
     run: async (query) => {
       if (get().busy) return;
-      set({ busy: "run", error: null });
+      set({ busy: "run", error: null, stash: null });
+      const { record } = useSqlLibraryStore.getState();
+      const used = usedTables(query, knownTables());
+      record(query, used);
       try {
         const result = await runSql(sqlFiles(), query);
         set({ busy: null, result: { ...result, id: ++resultId, query } });
       } catch (e) {
         set({ busy: null, error: String(e) });
+        if (String(e) !== CANCELLED) record(query, used, "failed");
       }
     },
 
