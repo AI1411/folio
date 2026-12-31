@@ -258,11 +258,7 @@ describe("差分のレビュー", () => {
     select("same", "added");
     expect(pickPassage(undefined)).toMatchObject({ filePath: "/r/src/b.ts" });
     const left = document.querySelectorAll('[data-side="left"]');
-    const right = await waitFor(() => {
-      const lines = document.querySelectorAll('[data-side="right"]');
-      expect(lines.length).toBeGreaterThan(1);
-      return lines;
-    });
+    const right = document.querySelectorAll('[data-side="right"]');
     const range = document.createRange();
     range.selectNodeContents(right[1].querySelector("[data-line-text]")!);
     range.setEndAfter(right[3].querySelector("[data-line-text]")!);
@@ -291,7 +287,11 @@ describe("過去のコミットの行へのコメント", () => {
     useReviewStore.getState().show(a);
     render(<ReviewView root="/r" file={a} onOpenFile={() => {}} onFinish={() => {}} />);
     fireEvent.click(await screen.findByText("確認済みにして次へ"));
-    const right = document.querySelectorAll('[data-side="right"]');
+    const right = await waitFor(() => {
+      const lines = document.querySelectorAll('[data-side="right"]');
+      expect(lines.length).toBeGreaterThan(1);
+      return lines;
+    });
     const range = document.createRange();
     range.selectNodeContents(right[1].querySelector("[data-line-text]")!);
     window.getSelection()!.removeAllRanges();
