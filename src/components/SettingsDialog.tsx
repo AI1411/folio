@@ -92,6 +92,7 @@ export function SettingsDialog({ onClose }: Props) {
     restoreSession, setRestoreSession,
     markChanges,
     traceOnClick, setTraceOnClick,
+    keepSqlHistory, setKeepSqlHistory,
   } = useSettingsStore();
 
   // フォーカス初期化
@@ -238,6 +239,16 @@ export function SettingsDialog({ onClose }: Props) {
                     aria-label="ID を押すと、開いているファイルの同じ値を光らせる"
                     checked={traceOnClick}
                     onChange={(e) => setTraceOnClick(e.target.checked)}
+                    style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+                  />
+                </SettingRow>
+                <SettingRow label="実行した SQL の履歴を、次回も使えるように残す">
+                  <input
+                    type="checkbox"
+                    aria-label="実行した SQL の履歴を、次回も使えるように残す"
+                    title="切ると、ファイルに残した履歴を消します。名前を付けて保存した SQL は消しません"
+                    checked={keepSqlHistory}
+                    onChange={(e) => setKeepSqlHistory(e.target.checked)}
                     style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
                   />
                 </SettingRow>

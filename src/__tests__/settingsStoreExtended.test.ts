@@ -68,6 +68,7 @@ describe("parseSettings (保存された設定の検査)", () => {
       restoreSession: true,
       agentAccess: false,
       agentView: false,
+      keepSqlHistory: true,
       redactQuotes: false,
       markChanges: true,
       traceOnClick: true,
