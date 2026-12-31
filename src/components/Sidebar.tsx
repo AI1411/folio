@@ -146,7 +146,7 @@ export function Sidebar({
           onClick={() => onModeChange?.(mode === "changes" ? "files" : "changes")}
           className="text-xs px-1.5 h-5 rounded shrink-0"
           style={mode === "changes" ? pressedStyle : plainStyle}
-          title="コミットしていない変更の一覧 (⇧⌘R)"
+          title="Git の変更の一覧 (⇧⌘R)"
         >
           変更
         </button>

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { ChangedFile, ChangeList, DiffBase, DiffResult } from "../types";
+import type { ChangedFile, ChangeList, DiffBase, DiffResult, ReviewScope, Revisions } from "../types";
 import { csvDelimiter } from "./csvDelimiter";
 import { TEXT_EXTENSIONS } from "./textFormats";
 
@@ -9,13 +9,15 @@ export function diffFile(path: string, base: DiffBase, key: string | null, asTex
   return invoke<DiffResult>("diff_file", { path, base, delimiter: csvDelimiter(path), key, asText });
 }
 
-/** フォルダの中の、まだコミットしていない変更 */
-export const gitChanges = (root: string) => invoke<ChangeList>("git_changes", { root });
+/** フォルダの中の、scope の範囲の変更 */
+export const gitChanges = (root: string, scope: ReviewScope) => invoke<ChangeList>("git_changes", { root, scope });
 
-/** 変更のあるファイル 1 つを、前回のコミットと比べる。増えたファイルと消えたファイルにも使える */
-export function diffChange(root: string, file: ChangedFile, key: string | null, asText: boolean): Promise<DiffResult> {
+export const gitRevisions = (root: string) => invoke<Revisions>("git_revisions", { root });
+
+/** 変更のあるファイル 1 つを、scope の前と後で比べる。増えたファイルと消えたファイルにも使える */
+export function diffChange(root: string, scope: ReviewScope, file: ChangedFile, key: string | null, asText: boolean): Promise<DiffResult> {
   const { path, from } = file;
-  return invoke<DiffResult>("diff_change", { root, path, from, delimiter: csvDelimiter(path), key, asText });
+  return invoke<DiffResult>("diff_change", { root, scope, path, from, delimiter: csvDelimiter(path), key, asText });
 }
 
 /** 比べる相手のファイルを選ぶ。やめたら null */

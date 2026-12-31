@@ -66,6 +66,7 @@ import { useTraceStore } from "./stores/traceStore";
 import { isComparable, useDiffStore } from "./stores/diffStore";
 import { DiffMenu } from "./components/diff/DiffMenu";
 import { useReviewStore } from "./stores/reviewStore";
+import { finishShown, useReviewedStore } from "./stores/reviewedStore";
 import { useAgentBridge } from "./hooks/useAgentBridge";
 import { isUnresolved } from "./lib/comments";
 import { useReviewPolling } from "./hooks/useReviewPolling";
@@ -163,7 +164,7 @@ async function openPlace(path: string, place: PassagePlace): Promise<void> {
   if (place.kind === "old_lines") {
     // 変わる前の行は、今のファイルには無い。差分がまだあれば、そこで見せる
     const review = useReviewStore.getState();
-    await review.refresh();
+    await review.setScope(place.scope ?? { kind: "working" });
     const { root, list } = useReviewStore.getState();
     const file = list?.files.find((f) => `${root}/${f.path}` === path);
     if (file) return review.show(file);
@@ -227,7 +228,14 @@ async function stepReview(delta: 1 | -1): Promise<void> {
   if (!useReviewStore.getState().list) await useReviewStore.getState().refresh();
   const { list, error, step } = useReviewStore.getState();
   if (list?.files.length) step(delta);
-  else showInfo(error ?? (list ? "コミットしていない変更はありません" : "先にフォルダを開いてください"));
+  else showInfo(error ?? (list ? "この範囲に変更はありません" : "先にフォルダを開いてください"));
+}
+
+/** 差分を出しているファイルに確認済みの印を付け、まだ見ていない次のファイルへ移る */
+function finishReview(): void {
+  const { shown } = useReviewStore.getState();
+  if (!shown) return showInfo("変更の一覧でファイルを選んでから押してください");
+  if (!finishShown()) showInfo("この範囲の変更は、すべて確認しました");
 }
 
 function activeTab() {
@@ -315,6 +323,7 @@ function App() {
   useAgentBridge(ready, openForAgent);
   useEffect(() => {
     void useRecentFilesStore.getState().loadFromDisk();
+    void useReviewedStore.getState().loadFromDisk();
     const comments = useCommentStore.getState().loadFromDisk();
     startupRef.current ??= useSettingsStore.getState().loadFromDisk().then(restoreSession);
     let stop: (() => void) | undefined;
@@ -437,6 +446,7 @@ function App() {
     },
     "cmd+alt+arrowdown": () => stepReview(1),
     "cmd+alt+arrowup": () => stepReview(-1),
+    "cmd+alt+enter": finishReview,
     "cmd+shift+d": () => {
       if (useReviewStore.getState().shown) return useReviewStore.getState().hide();
       const { tabs, activeTabId: id } = useTabStore.getState();
@@ -652,7 +662,7 @@ function App() {
             )}
             {reviewed && reviewRoot && (
               <div className="absolute inset-0 z-30">
-                <ReviewView key={reviewed.path} root={reviewRoot} file={reviewed} onOpenFile={(path) => { void openAndShow(path); }} />
+                <ReviewView key={reviewed.path} root={reviewRoot} file={reviewed} onOpenFile={(path) => { void openAndShow(path); }} onFinish={finishReview} />
               </div>
             )}
           </div>

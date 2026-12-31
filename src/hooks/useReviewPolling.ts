@@ -5,7 +5,7 @@ import { useReviewStore } from "../stores/reviewStore";
 
 const INTERVAL_MS = 1500;
 
-/** active の間、未コミットの変更を調べ直し続ける */
+/** active の間、変更の一覧を調べ直し続ける */
 export function useReviewPolling(active: boolean): void {
   const root = useFolderStore((s) => s.root);
   const list = useReviewStore((s) => s.list);

@@ -459,7 +459,32 @@ export interface TableDiff {
   rows: { change: ChangeKind; number: number; cells: { value: string; before?: string }[] }[];
 }
 
-/** 未コミットの変更の種類 (Rust の git_changes.rs に対応)。untracked は、まだ Git に加えていないファイル */
+/** 変更を見る範囲 (Rust の git_changes.rs に対応) */
+export type ReviewScope =
+  | { kind: "working" }
+  /** 元のブランチから分かれた後の変更。base が null なら、元のブランチを自動で選ぶ */
+  | { kind: "branch"; base: string | null }
+  | { kind: "commit"; id: string; short: string; subject: string; is_merge: boolean };
+
+export interface CommitInfo {
+  id: string;
+  short: string;
+  subject: string;
+  author: string;
+  /** UNIX 時刻 (秒) */
+  time: number;
+  is_merge: boolean;
+}
+
+export interface Revisions {
+  branches: string[];
+  /** 自動で選んだ、元のブランチ */
+  default_branch: string | null;
+  /** 新しい順 */
+  commits: CommitInfo[];
+}
+
+/** 変更の種類。untracked は、まだ Git に加えていないファイル */
 export type FileChange = "modified" | "added" | "deleted" | "renamed" | "untracked";
 
 export interface ChangedFile {
@@ -471,13 +496,15 @@ export interface ChangedFile {
   /** 増減の行数。文字のファイルでなければ null */
   added: number | null;
   removed: number | null;
-  /** 中身が変わると変わる文字 */
-  stamp: string;
+  /** 変わる前と後の中身を表す文字。同じ変更なら、どの範囲で見ても同じになる */
+  id: string;
 }
 
 export interface ChangeList {
-  /** 比べる相手のコミットの短い名前。まだコミットが無ければ null */
+  /** 比べる相手のコミットの短い名前。まだコミットが無いときと、最初のコミットを見るときは null */
   commit: string | null;
+  /** 比べた、元のブランチの名前 */
+  branch: string | null;
   files: ChangedFile[];
   truncated: boolean;
 }
