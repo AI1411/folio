@@ -4,6 +4,7 @@ import { readText } from "../../lib/textCommands";
 import { errorMessage } from "../../lib/errorUtils";
 import { rainbowTransformer } from "../../lib/rainbowJson";
 import { getHighlighter } from "../../lib/highlighter";
+import { lineNumbers } from "../../lib/lineNumbers";
 import { linesOnScreen } from "../../lib/visiblePlace";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { markTextMatches, type TextMatch } from "../../lib/textSearch";
@@ -61,7 +62,7 @@ const Line = memo(function Line({ line, log, open, filtered, number }: {
   open: string | null;
   /** レベルの絞り込みで隠す */
   filtered?: boolean;
-  /** 隠した行があって数えられないときの、行番号 */
+  /** 左端に出す行番号。途中から表示していて分からないときは無い */
   number?: number;
 }) {
   if (filtered) return <span className="line" data-filtered>{"\n"}</span>;
@@ -74,7 +75,7 @@ const Line = memo(function Line({ line, log, open, filtered, number }: {
       ) : log ? (
         <LogLineView line={line} number={number} />
       ) : (
-        <span className="line">{line}</span>
+        <span className="line" data-number={number}>{line}</span>
       )}
       {"\n"}
     </>
@@ -206,7 +207,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
       const out = hl.codeToHtml(shown, {
         lang,
         theme: dark ? "folio-dark" : "folio-light",
-        transformers: lang === "json" || lang === "jsonc" ? [rainbowTransformer(dark)] : [],
+        transformers: [lineNumbers, ...(lang === "json" || lang === "jsonc" ? [rainbowTransformer(dark)] : [])],
       });
       if (!cancelled) setHighlighted({ src: shown, lang, pretty, html: out });
     })().catch(() => {
@@ -612,7 +613,7 @@ export function TextViewer({ filePath, tabId = filePath, isActive = true, reload
                     log={logMode}
                     open={formats && formats[i]}
                     filtered={visible ? !visible[i] : undefined}
-                    number={visible ? i + 1 : undefined}
+                    number={fromMiddle ? undefined : i + 1}
                   />
                 ))}
               </code>
