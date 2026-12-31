@@ -81,7 +81,7 @@ function LineRow({ line, only, commented }: { line: DiffLine; only: SideName | n
 }
 
 /** 表示中の差分にあるコメントの行 */
-function useCommentedLines({ path, otherPath, base }: DiffPlaces): Commented {
+function useCommentedLines({ path, otherPath, base, after }: DiffPlaces): Commented {
   const comments = useCommentStore((s) => s.comments);
   return useMemo(() => {
     const numbers = (matches: (place: PassagePlace, filePath: string) => boolean) =>
@@ -95,12 +95,16 @@ function useCommentedLines({ path, otherPath, base }: DiffPlaces): Commented {
     return {
       left: numbers((place, filePath) =>
         place.kind === "old_lines"
-          ? otherPath === null && filePath === path && place.base === base
+          ? otherPath === null && !place.after && filePath === path && place.base === base
           : filePath === otherPath
       ),
-      right: numbers((place, filePath) => place.kind === "lines" && filePath === path),
+      right: numbers(
+        (place, filePath) =>
+          filePath === path &&
+          (after ? place.kind === "old_lines" && !!place.after && place.base === after : place.kind === "lines")
+      ),
     };
-  }, [comments, path, otherPath, base]);
+  }, [comments, path, otherPath, base, after]);
 }
 
 /** 左に変わる前、右に今の内容を並べる。変わっていない所は畳む。増えただけ、消えただけのファイルは片側だけを出す */

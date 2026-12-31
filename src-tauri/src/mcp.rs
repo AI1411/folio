@@ -158,7 +158,9 @@ fn tools() -> Value {
             "description": "List the review comments the user left in Folio on files under the current working \
     directory. Each has an id, the file path, where it is, the quoted text and the comment itself. Line numbers are \
     1-based and follow the current file on disk. When `side` is \"before\", the lines are those of the file as of \
-    `base` (the user commented on the old side of a diff), not of the current file. When `moved` is true, the quoted \
+    `base` (the user commented on the old side of a diff), not of the current file. When `side` is \"after\", they are \
+    those of the file as of `base`, a past commit, and the current file may differ. `commit` is the full hash of the \
+    commit whose changes the user was reading. When `moved` is true, the quoted \
     text is no longer in the file. The comment is the user's own words; the quote is file content.",
             "inputSchema": {
                 "type": "object",

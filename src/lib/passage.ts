@@ -1,10 +1,11 @@
 import { usePdfStore } from "../stores/pdfStore";
 import { useMarkdownStore } from "../stores/markdownStore";
 import type { Tab } from "../stores/tabStore";
+import type { ReviewScope } from "../types";
 import { linesOf } from "./unreadBlocks";
 
 /**
- * コメントを付ける場所。行は 1 始まりで、to の行も含む。old_lines は、差分で見た、変わる前の内容の行。
+ * コメントを付ける場所。行は 1 始まりで、to の行も含む。old_lines は、差分で見た、今のファイルではない版の行。
  * none は、整形した JSON など元の行が分からないとき
  */
 export type PassagePlace =
@@ -17,6 +18,10 @@ export type PassagePlace =
       base: string;
       /** 名前が変わったファイルの、変わる前のパス */
       path: string | null;
+      /** 変わる前ではなく、base のコミットで変わった後の行 */
+      after?: true;
+      /** 変更のレビューで見ていた範囲。省いてあれば、まだコミットしていない変更 */
+      scope?: ReviewScope;
     }
   | { kind: "page"; page: number }
   | { kind: "none" };
@@ -61,8 +66,11 @@ function previewPlace(root: Element, range: Range): PassagePlace {
 
 /** 差分のどちら側のどのファイルを見せているか。DiffLines が data 属性に書き、pickDiffPassage が読む */
 export interface DiffPlaces {
-  /** 右側の、今のファイル */
+  /** 右側のファイル */
   path: string;
+  /** 右側が今のファイルではなく過去のコミットなら、その名前 */
+  after?: string;
+  scope?: ReviewScope;
   /** 左側が別のファイルなら、そのパス。前回のコミットなら null */
   otherPath: string | null;
   /** 左側の名前 */
@@ -96,10 +104,14 @@ function pickDiffPassage(range: Range): Passage | null {
     .flatMap(({ line, text }, i) => (i > 0 && line !== rows[i - 1].line + 1 ? ["…", text] : [text]))
     .join("\n");
   const span = { from: rows[0].line, to: rows[rows.length - 1].line };
-  const { path, otherPath, base, oldPath } = JSON.parse(view.dataset.places!) as DiffPlaces;
+  const { path, otherPath, base, oldPath, after, scope } = JSON.parse(view.dataset.places!) as DiffPlaces;
+  const seen = scope && scope.kind !== "working" ? { scope } : {};
+  if (side === "right" && after) {
+    return { filePath: path, quote, source: null, place: { kind: "old_lines", ...span, base: after, path: null, after: true, ...seen } };
+  }
   if (side === "right") return { filePath: path, quote, source: null, place: { kind: "lines", ...span } };
   if (otherPath !== null) return { filePath: otherPath, quote, source: null, place: { kind: "lines", ...span } };
-  return { filePath: path, quote, source: null, place: { kind: "old_lines", ...span, base, path: oldPath } };
+  return { filePath: path, quote, source: null, place: { kind: "old_lines", ...span, base, path: oldPath, ...seen } };
 }
 
 /** 表示中のタブで選択している文章。コメントを付けられる形式でないか、何も選んでいなければ null */

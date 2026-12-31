@@ -19,8 +19,9 @@ function describe(comment: Comment) {
     ...(place.kind === "page" && { page: place.page }),
     ...(place.kind === "lines" && { line: place.from, end_line: place.to }),
     ...(place.kind === "old_lines" && {
-      side: "before",
+      side: place.after ? "after" : "before",
       base: place.base,
+      ...(place.scope?.kind === "commit" && { commit: place.scope.id }),
       ...(place.path && { path_before: place.path }),
       line: place.from,
       end_line: place.to,

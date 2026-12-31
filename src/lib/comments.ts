@@ -1,3 +1,4 @@
+import type { ReviewScope } from "../types";
 import type { PassagePlace } from "./passage";
 
 export interface Comment {
@@ -49,7 +50,10 @@ const lineRange = ({ from, to }: { from: number; to: number }) => (from === to ?
 export function placeLabel(place: PassagePlace): string {
   if (place.kind === "page") return `${place.page} ページ`;
   if (place.kind === "none") return "";
-  if (place.kind === "old_lines") return `変わる前の ${lineRange(place)} 行目`;
+  if (place.kind === "old_lines") {
+    const of = place.scope?.kind === "commit" ? `コミット ${place.scope.short} で` : "";
+    return place.after ? `${place.base} の ${lineRange(place)} 行目` : `${of}変わる前の ${lineRange(place)} 行目`;
+  }
   return place.from === place.to ? `${place.from} 行目` : `${place.from}〜${place.to} 行目`;
 }
 
@@ -71,12 +75,14 @@ export function shortPath(path: string, root: string | null): string {
 function reference({ place, stale }: Comment, path: string, root: string | null): string {
   if (place.kind === "page") return `${path} の ${place.page} ページ`;
   if (place.kind === "none") return path;
-  const lines = lineRange(place);
+  if (place.kind === "old_lines" && place.after) {
+    return `${path} の、${placeLabel(place)}（今のファイルの行番号ではありません）`;
+  }
   if (place.kind === "old_lines") {
     const old = place.path ? `。当時のパスは ${shortPath(place.path, root)}` : "";
-    return `${path} の、変わる前の ${lines} 行目（${place.base} での行番号${old}。今のファイルの行番号ではありません）`;
+    return `${path} の、${placeLabel(place)}（${place.base} での行番号${old}。今のファイルの行番号ではありません）`;
   }
-  return `${path}:${lines}${stale ? "（その後に書き換わったため、行番号はずれている可能性があります）" : ""}`;
+  return `${path}:${lineRange(place)}${stale ? "（その後に書き換わったため、行番号はずれている可能性があります）" : ""}`;
 }
 
 /** コメントをまとめて、AI エージェントに貼り付ける指示にする */
@@ -94,6 +100,14 @@ export function formatPrompt(comments: Comment[], root: string | null): string {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+/** 保存しておいた、変更のレビューの範囲。working や不正なものは null */
+function parseScope(v: unknown): ReviewScope | null {
+  if (!isObject(v)) return null;
+  const { kind, base, id, short, subject } = v;
+  if (kind === "branch" && (base === null || typeof base === "string")) return { kind, base };
+  if (kind !== "commit" || typeof id !== "string" || typeof short !== "string") return null;
+  return { kind, id, short, subject: typeof subject === "string" ? subject : "", is_merge: v.is_merge === true };
+}
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
 
 function parsePlace(v: unknown): PassagePlace {
@@ -101,7 +115,13 @@ function parsePlace(v: unknown): PassagePlace {
     const { from, to, base, path } = v;
     if (v.kind === "lines") return { kind: "lines", from, to };
     if (v.kind === "old_lines" && typeof base === "string") {
-      return { kind: "old_lines", from, to, base, path: typeof path === "string" ? path : null };
+      const scope = parseScope(v.scope);
+      return {
+        kind: "old_lines", from, to, base,
+        path: typeof path === "string" ? path : null,
+        ...(v.after === true && { after: true }),
+        ...(scope && { scope }),
+      };
     }
   }
   if (isObject(v) && v.kind === "page" && isCount(v.page)) return { kind: "page", page: v.page };
