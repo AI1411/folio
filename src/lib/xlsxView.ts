@@ -1,3 +1,4 @@
+import type { ChartTable } from "./chart";
 import type { FilterCondition, XlsxCell, XlsxSheetData } from "../types";
 import { columnLetter } from "./columnLetter";
 import { compareForSort } from "./compareCellValues";
@@ -68,4 +69,21 @@ export function xlsxView(
     rows.sort((a, b) => compareForSort(sortKey(a.cells[col]), sortKey(b.cells[col]), order));
   }
   return { rows: rows.map((r) => r.cells), rowNumbers: rows.map((r) => r.rowNumber) };
+}
+
+/** 画面に出している順の行を、グラフにする表に直す。見出しの行は除く */
+export function xlsxChartTable(sheet: XlsxSheetData, view: XlsxView): ChartTable {
+  const header = findHeaderRow(sheet.rows, sheet.freeze_pane.rows);
+  const rows = view.rows.filter((_, i) => view.rowNumbers[i] !== header);
+  return {
+    columns: xlsxColumnNames(sheet),
+    rows: rows.map((cells) => cells.map((cell) => cell.value)),
+    // "1.2万" のような書式でも、元の値で描く
+    numberAt: (row, col) => {
+      const cell = rows[row][col];
+      if (cell?.cell_type !== "number" && cell?.cell_type !== "integer") return null;
+      const n = Number(cell.raw);
+      return Number.isFinite(n) ? n : null;
+    },
+  };
 }

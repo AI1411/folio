@@ -62,6 +62,9 @@ interface StatusBarProps {
   /** 「列の要約」を開閉する */
   onSummary?: () => void;
   summaryOpen?: boolean;
+  /** 表とグラフを切り替える */
+  onChart?: () => void;
+  chartOpen?: boolean;
 }
 
 export function StatusBar({
@@ -77,6 +80,8 @@ export function StatusBar({
   onExport,
   onSummary,
   summaryOpen,
+  onChart,
+  chartOpen,
 }: StatusBarProps) {
   const focus = selectedFocus ?? selectedAnchor;
   const stats = selectedAnchor && focus ? computeStats(displayRows, selectedAnchor, focus) : null;
@@ -140,6 +145,17 @@ export function StatusBar({
           title="列ごとの空欄、値の種類、分布を出す"
         >
           列の要約
+        </button>
+      )}
+      {onChart && (
+        <button
+          onClick={onChart}
+          aria-pressed={chartOpen}
+          className="shrink-0 px-1.5 rounded hover:bg-[var(--bg-hover)]"
+          style={chartOpen ? { color: "var(--accent)" } : undefined}
+          title="表の列から折れ線や棒のグラフを作る"
+        >
+          グラフ
         </button>
       )}
       {onExport && (
