@@ -157,6 +157,14 @@ export class Redactor {
     };
   }
 
+  /** 列名と値だけの表。空の値は null のままにする */
+  rows(columns: string[], rows: (string | null)[][]): (string | null)[][] {
+    const secret = columns.map((name) => SECRET_COLUMN.test(name.trim()));
+    return rows.map((row) =>
+      row.map((cell, c) => (cell === null ? null : secret[c] ? this.named(columns[c], cell) : this.text(cell)))
+    );
+  }
+
   /** 「API キー 2 件、メールアドレス 1 件」。何も伏せていなければ null */
   summary(): string | null {
     const found = (Object.keys(KIND_LABEL) as SecretKind[]).flatMap((kind) => {

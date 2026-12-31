@@ -3,6 +3,7 @@ import { countSqliteRows, listSqliteTables, readSqliteRows } from "../../lib/sql
 import { useSearchStore } from "../../stores/searchStore";
 import { useSqliteStore, viewOf, type SqliteView } from "../../stores/sqliteStore";
 import type { SqliteFilter, SqliteRows, SqliteSort, SqliteTable } from "../../types";
+import { showSqliteTable, type CellRange } from "../../lib/cellPassage";
 import { SqlResultTable } from "../sql/SqlResultTable";
 
 export const PAGE_ROWS = 1000;
@@ -131,6 +132,22 @@ function TableRows({ tabId, filePath, table, filter, reloadCount }: {
   );
   const rowNumbers = useMemo(() => shown?.data.rows.map((_, i) => shown.offset + i + 1), [shown]);
 
+  // AI エージェントに見ている場所を渡せるよう、出している行を知らせておく
+  const [selection, setSelection] = useState<CellRange | null>(null);
+  useEffect(() => {
+    if (!shown) return;
+    const { data, offset } = shown;
+    return showSqliteTable(tabId, {
+      sheet: table.name,
+      names: data.columns,
+      rowAt: (i) => data.rows[i]?.map((cell) => cell ?? "NULL"),
+      rowNumberAt: (i) => offset + i + 1,
+      selection,
+      rowCount: data.rows.length,
+      start: [0, 0],
+    });
+  }, [tabId, table.name, shown, selection]);
+
   const loading = !error && shown?.key !== viewKey;
   const count = shown?.data.rows.length ?? 0;
   const known = total?.filter === filter ? total.rows : null;
@@ -195,6 +212,7 @@ function TableRows({ tabId, filePath, table, filter, reloadCount }: {
           result={result}
           name={table.name}
           rowNumbers={rowNumbers}
+          onSelectionChange={setSelection}
           view={{ sort, onSort: handleSort, columnWidths, onColumnWidths: setColumnWidths }}
         />
       )}

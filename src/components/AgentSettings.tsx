@@ -38,7 +38,7 @@ function Snippet({ title, text }: { title: string; text: string }) {
 
 /** 設定の「AI 連携」 */
 export function AgentSettings() {
-  const { agentAccess, setAgentAccess } = useSettingsStore();
+  const { agentAccess, setAgentAccess, agentView, setAgentView, redactQuotes, setRedactQuotes } = useSettingsStore();
   const [command, setCommand] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +62,30 @@ export function AgentSettings() {
         で開けるようになります。読まれた内容は、そのエージェントの提供元に送られます。Folio
         を起動している間だけ、この Mac の中でつながります。
       </p>
+      <label className="flex items-center justify-between py-1" style={{ opacity: agentAccess ? 1 : 0.5 }}>
+        見ている場所と、開いている表の中身も渡す
+        <input
+          type="checkbox"
+          checked={agentView}
+          disabled={!agentAccess}
+          onChange={(e) => setAgentView(e.target.checked)}
+          style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+        />
+      </label>
+      <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+        「今選んでいる行を調べて」のように頼めます。エージェントは、表示中のファイルと見えている範囲、選んだ文章やセルを読み、開いている表に
+        SELECT を実行できます。読まれた内容は、提供元に送られます。渡すのは、エージェントを起動したフォルダの中のファイルだけです。
+      </p>
+      <label className="flex items-center justify-between py-1" style={{ opacity: agentAccess ? 1 : 0.5 }}>
+        渡す引用や値の API キーやメールアドレスなどを伏せる
+        <input
+          type="checkbox"
+          checked={redactQuotes}
+          disabled={!agentAccess}
+          onChange={(e) => setRedactQuotes(e.target.checked)}
+          style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+        />
+      </label>
       {error && <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{error}</p>}
       {command && (
         <>

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { answerAgent, type AgentRequest } from "../lib/agentBridge";
+import { releaseTables } from "../lib/agentTables";
 import { errorMessage } from "../lib/errorUtils";
 import { useSettingsStore } from "../stores/settingsStore";
 import { showError } from "../stores/toastStore";
@@ -12,6 +13,10 @@ export function useAgentBridge(
   open: (path: string, line: number | null) => Promise<boolean>
 ): void {
   const enabled = useSettingsStore((s) => s.agentAccess);
+
+  // 渡すのをやめたら、エージェントのために写した表を残さない
+  const givesView = useSettingsStore((s) => s.agentAccess && s.agentView);
+  useEffect(() => (givesView ? releaseTables : undefined), [givesView]);
 
   useEffect(() => {
     if (!ready || !enabled) return;

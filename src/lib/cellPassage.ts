@@ -64,6 +64,7 @@ export function rangeOf(anchor: SelectedCell, focus: SelectedCell | null): CellR
 export const isCsvTab = ({ format }: Pick<Tab, "format">) => format === "csv" || format === "tsv";
 
 export interface ShownTable {
+  /** Excel のシートか、SQLite の表 */
   sheet: string | null;
   names: string[];
   rowAt: (index: number) => string[] | undefined;
@@ -108,7 +109,19 @@ export function shownTable(tab: Pick<Tab, "id" | "format">): ShownTable | null {
       start: sheet.start ?? [0, 0],
     };
   }
+  if (tab.format === "sqlite") return shownSqlite.get(tab.id) ?? null;
   return null;
+}
+
+/** SQLite の表は画面の部品が行を持っているので、出している間だけここに置いてもらう */
+const shownSqlite = new Map<string, ShownTable>();
+
+/** 戻り値を呼ぶと取り下げる */
+export function showSqliteTable(tabId: string, table: ShownTable): () => void {
+  shownSqlite.set(tabId, table);
+  return () => {
+    if (shownSqlite.get(tabId) === table) shownSqlite.delete(tabId);
+  };
 }
 
 const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, " ");
@@ -124,7 +137,7 @@ export function cellsQuote({ columns, values, totalRows, totalCols }: CellsPlace
 }
 
 /** 選んだセルか、range のセル。何も選んでいないか、まだ読み込んでいない行なら null */
-export function pickCells(tab: Pick<Tab, "id" | "format" | "filePath">, range?: CellRange): Passage | null {
+export function pickCells(tab: Pick<Tab, "id" | "format" | "filePath">, range?: CellRange, maxRows = MAX_CELL_ROWS): Passage | null {
   const table = shownTable(tab);
   const chosen = range ?? table?.selection;
   if (!table || !chosen) return null;
@@ -132,9 +145,12 @@ export function pickCells(tab: Pick<Tab, "id" | "format" | "filePath">, range?: 
   const width = table.names.length;
   const span = (from: number, to: number, max: number) =>
     Array.from({ length: Math.min(to - from + 1, max) }, (_, i) => from + i);
-  const shown = span(chosen.first, last, MAX_CELL_ROWS);
-  const rows = shown.map((i) => table.rowAt(i));
-  if (rows.length === 0 || width === 0 || !rows.every((row) => row !== undefined)) return null;
+  const wanted = span(chosen.first, last, maxRows);
+  const missing = wanted.findIndex((i) => table.rowAt(i) === undefined);
+  // まだ読み込んでいない行の手前までにする。全体の行数は totalRows で分かる
+  const shown = missing < 0 ? wanted : wanted.slice(0, missing);
+  const rows = shown.map((i) => table.rowAt(i)!);
+  if (rows.length === 0 || width === 0) return null;
   const cols = span(chosen.left, Math.min(chosen.right, width - 1), MAX_CELL_COLS);
   const rowNumbers = shown.map(table.rowNumberAt);
   const cellsAt = (wanted: number[]) => rows.map((row) => wanted.map((c) => row[c] ?? ""));
