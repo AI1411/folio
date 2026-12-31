@@ -4,6 +4,7 @@ import { readText } from "../../lib/textCommands";
 import { errorMessage } from "../../lib/errorUtils";
 import { rainbowTransformer } from "../../lib/rainbowJson";
 import { getHighlighter } from "../../lib/highlighter";
+import { linesOnScreen } from "../../lib/visiblePlace";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
 import { markTextMatches, type TextMatch } from "../../lib/textSearch";
 import { clearSearchMarks } from "../../lib/searchHighlight";
@@ -101,27 +102,6 @@ function LogLineView({ line, number }: { line: string; number?: number }) {
       </span>
     </span>
   );
-}
-
-/** 画面に出ている行の番号。行は上から順に並んでいるので、二分探索で両端を探す */
-function linesOnScreen(body: HTMLElement): number[] {
-  const all = [...body.querySelectorAll(".line")];
-  const indexes = all.flatMap((el, i) => (el.hasAttribute("data-filtered") ? [] : [i]));
-  const lineEls = indexes.map((i) => all[i]);
-  const view = body.getBoundingClientRect();
-  const firstBelow = (y: number) => {
-    let low = 0;
-    let high = lineEls.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if (lineEls[mid].getBoundingClientRect().bottom > y) high = mid;
-      else low = mid + 1;
-    }
-    return low;
-  };
-  const from = firstBelow(view.top);
-  const to = Math.min(firstBelow(view.bottom), lineEls.length);
-  return Array.from({ length: Math.max(to - from, 0) }, (_, i) => indexes[from + i]);
 }
 
 function ToggleButton({
