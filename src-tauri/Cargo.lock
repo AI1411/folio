@@ -4954,7 +4954,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-app"
-version = "2.10.0"
+version = "2.10.1"
 dependencies = [
  "ammonia",
  "arrow-array",
