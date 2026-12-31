@@ -28,6 +28,21 @@ describe("TextViewer", () => {
     expect(screen.getByTestId("text-viewer-body").textContent).toContain("b");
   });
 
+  it("どの行にも行番号を持たせ、本文の文字には含めない", async () => {
+    readImpl = () => Promise.resolve(result("INFO a\n\u001b[31mb\u001b[0m\n\nc"));
+    const numbers = () =>
+      [...screen.getByTestId("text-viewer-body").querySelectorAll(".line")].map((el) => el.getAttribute("data-number"));
+    const { unmount } = render(<TextViewer filePath="/tmp/numbered.log" />);
+    await screen.findByText(/4 行/);
+    expect(numbers()).toEqual(["1", "2", "3", "4"]);
+    expect(screen.getByTestId("text-viewer-body").textContent).toBe("INFO a\nb\n\nc\n");
+    unmount();
+    readImpl = () => Promise.resolve(result('{"a":1}'));
+    render(<TextViewer filePath="/tmp/numbered.json" />);
+    fireEvent.click(await screen.findByText("JSON を整形"));
+    await waitFor(() => expect(numbers()).toEqual(["1", "2", "3"]));
+  });
+
   it("JSON は整形ボタンで切り替えられる", async () => {
     readImpl = () => Promise.resolve(result('{"a":1}'));
     render(<TextViewer filePath="/tmp/x.json" />);

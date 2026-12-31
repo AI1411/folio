@@ -332,13 +332,6 @@ pub(crate) fn read_rows_from_index(
     Ok(rows)
 }
 
-fn read_row_at(index: &CsvIndex, row_idx: usize) -> Result<Vec<String>, String> {
-    let mut rows = read_rows_from_index(index, row_idx, 1)?;
-    Ok(rows
-        .pop()
-        .unwrap_or_else(|| vec![String::new(); index.headers.len()]))
-}
-
 fn meta_from_index(index: &CsvIndex) -> CsvMeta {
     CsvMeta {
         total_rows: index.row_count(),
@@ -654,42 +647,35 @@ pub(crate) fn search_rows(
     Ok(matches)
 }
 
-/// Collect matching source row indices (AND of conditions) without materializing all rows twice.
-fn filter_row_indices(
+/// 条件 (AND) に合う行の、元の行番号と中身を順に返す。条件が無ければ全行を返す。
+///
+/// 中身は条件を調べるために読んだ行をそのまま使う。行ごとに読み直すと、そのたびに CSV の
+/// 読み取り器を作ることになり、読む時間のほとんどがその準備になる。
+fn filter_rows(
     index: &CsvIndex,
     conditions: &[FilterCondition],
-) -> Result<Vec<usize>, String> {
-    if conditions.is_empty() {
-        return Ok((0..index.row_count()).collect());
-    }
+) -> Result<(Vec<usize>, Vec<Vec<String>>), String> {
     let compiled = compile_filters(&index.headers, conditions)?;
     let mut indices = Vec::new();
-    // Stream in chunks to avoid holding every row as Vec simultaneously for huge files
-    // while still using the index seeks.
+    let mut matched = Vec::new();
     const SCAN_CHUNK: usize = 2048;
     let total = index.row_count();
     let mut offset = 0;
     while offset < total {
         let rows = read_rows_from_index(index, offset, SCAN_CHUNK)?;
-        for (i, row) in rows.iter().enumerate() {
-            if row_matches_all(&compiled, row) {
-                indices.push(offset + i);
-            }
-        }
-        offset += rows.len().max(1);
         if rows.is_empty() {
             break;
         }
+        let read = rows.len();
+        for (i, row) in rows.into_iter().enumerate() {
+            if row_matches_all(&compiled, &row) {
+                indices.push(offset + i);
+                matched.push(row);
+            }
+        }
+        offset += read;
     }
-    Ok(indices)
-}
-
-fn materialize_indices(index: &CsvIndex, indices: &[usize]) -> Result<Vec<Vec<String>>, String> {
-    let mut rows = Vec::with_capacity(indices.len());
-    for &i in indices {
-        rows.push(read_row_at(index, i)?);
-    }
-    Ok(rows)
+    Ok((indices, matched))
 }
 
 /// 複数フィルタ条件（AND）を全行に適用して合致行を返す。
@@ -851,8 +837,7 @@ pub fn read_csv_chunk(
 }
 
 fn filter_index(index: &CsvIndex, conditions: &[FilterCondition]) -> Result<CsvData, String> {
-    let indices = filter_row_indices(index, conditions)?;
-    let filtered = materialize_indices(index, &indices)?;
+    let (indices, filtered) = filter_rows(index, conditions)?;
     let total_rows = filtered.len();
 
     Ok(CsvData {
@@ -899,8 +884,7 @@ fn sort_index(
         ));
     }
 
-    let indices = filter_row_indices(index, conditions)?;
-    let mut rows = materialize_indices(index, &indices)?;
+    let (indices, mut rows) = filter_rows(index, conditions)?;
 
     // 並べ替えた順に、行と元の行番号を並べ直す。search_csv の sort_rows と同じ順序なので、
     // 検索結果の行位置はこの並び順と一致する
@@ -966,8 +950,7 @@ pub fn search_csv(
         let index = get_or_build_index(&state, &path, delimiter)?;
 
         let conds = conditions.unwrap_or_default();
-        let indices = filter_row_indices(&index, &conds)?;
-        let mut rows = materialize_indices(&index, &indices)?;
+        let (_, mut rows) = filter_rows(&index, &conds)?;
 
         if let Some(col) = sort_column_index {
             if col >= index.headers.len() {
@@ -1451,6 +1434,41 @@ mod tests {
         let row1 = read_rows_from_index(&index, 1, 1).unwrap();
         assert_eq!(row1[0][0], "2");
         assert_eq!(row1[0][1], "plain");
+    }
+
+    #[test]
+    fn filter_and_sort_keep_row_numbers_across_scan_chunks() {
+        let mut csv = String::from("id,kind,note\n");
+        for i in 0..5000 {
+            match i % 3 {
+                0 => csv.push_str(&format!("{i},a,\"x\n{i}\"\n")),
+                1 => csv.push_str(&format!("{i},b\n")),
+                // 空の行はデータの行に数えない
+                _ => csv.push_str(&format!("{i},a,y\n\n")),
+            }
+        }
+        let index = build_index_from_content("f.csv", csv, "UTF-8".into(), b',').unwrap();
+        assert_eq!(index.row_count(), 5000);
+        let kind_a = [condition("kind", "exact", "a")];
+        let expected: Vec<usize> = (0..5000).filter(|i| i % 3 != 1).collect();
+        let check = |data: &CsvData, expected: &[usize]| {
+            assert_eq!(data.source_rows.as_deref(), Some(expected));
+            assert_eq!(data.rows.len(), expected.len());
+            for (row, i) in data.rows.iter().zip(expected) {
+                let note = match i % 3 {
+                    0 => format!("x\n{i}"),
+                    1 => String::new(),
+                    _ => "y".to_string(),
+                };
+                let kind = if i % 3 == 1 { "b" } else { "a" };
+                assert_eq!(row, &[i.to_string(), kind.to_string(), note]);
+            }
+        };
+        check(&filter_index(&index, &kind_a).unwrap(), &expected);
+        let descending: Vec<usize> = expected.into_iter().rev().collect();
+        check(&sort_index(&index, 0, false, &kind_a).unwrap(), &descending);
+        let all: Vec<usize> = (0..5000).rev().collect();
+        check(&sort_index(&index, 0, false, &[]).unwrap(), &all);
     }
 
     #[test]

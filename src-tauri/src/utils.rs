@@ -7,11 +7,24 @@ pub fn decode_file(raw: &[u8]) -> (String, String) {
     // UTF-8 BOM を除去してからデコード
     let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
 
-    let mut detector = EncodingDetector::new();
-    detector.feed(raw, true);
-    let encoding = detector.guess(None, true);
+    let encoding = if is_plainly_utf8(raw) {
+        encoding_rs::UTF_8
+    } else {
+        let mut detector = EncodingDetector::new();
+        detector.feed(raw, true);
+        detector.guess(None, true)
+    };
     let (cow, _, _) = encoding.decode(raw);
     (cow.into_owned(), encoding.name().to_string())
+}
+
+/// 自動検出をしなくても UTF-8 と分かるか。検出は全部のバイトを候補ごとに採点するので、
+/// 大きなファイルでは読み込み時間のほとんどを占める。
+///
+/// ISO-2022-JP は ASCII のバイトだけでできていて UTF-8 としても正しいため、切り替えに使う
+/// ESC があるときは検出に任せる。
+fn is_plainly_utf8(raw: &[u8]) -> bool {
+    std::str::from_utf8(raw).is_ok() && !(raw.contains(&0x1b) && raw.is_ascii())
 }
 
 /// テキストを指定エンコーディングでエンコードする。不明なラベルは UTF-8 にフォールバック。
@@ -175,6 +188,31 @@ mod tests {
             decoded.contains("日本語"),
             "expected SJIS decode, got encoding={enc} content={decoded:?}"
         );
+    }
+
+    #[test]
+    fn decode_file_skips_detection_only_when_the_result_is_the_same() {
+        let detected = |raw: &[u8]| {
+            let mut detector = EncodingDetector::new();
+            detector.feed(raw, true);
+            detector.guess(None, true).name()
+        };
+        let (euc_jp, _, _) = encoding_rs::EUC_JP.encode("日本語");
+        let cases: [(&[u8], &str); 7] = [
+            (b"", "UTF-8"),
+            (b"a,b\n1,2\n", "UTF-8"),
+            ("名前,値\n".as_bytes(), "UTF-8"),
+            // 端末の色が付いたログ
+            (b"\x1b[31mERROR\x1b[0m x\n", "UTF-8"),
+            ("\u{1b}[31m失敗\u{1b}[0m\n".as_bytes(), "UTF-8"),
+            (b"\x1b$BF|K\\8l\x1b(B\n", "ISO-2022-JP"),
+            (&euc_jp, "EUC-JP"),
+        ];
+        for (raw, expected) in cases {
+            assert_eq!(decode_file(raw).1, expected, "{raw:?}");
+            assert_eq!(detected(raw), expected, "{raw:?}");
+        }
+        assert_eq!(decode_file(b"\x1b$BF|K\\8l\x1b(B\n").0, "日本語\n");
     }
 
     #[test]

@@ -96,6 +96,7 @@ describe("TextViewer のログ", () => {
     render(<TextViewer tabId="t" filePath="/x.log" />);
     expect(await screen.findByText(/末尾の約 5 MB/)).toBeTruthy();
     expect(body().hasAttribute("data-trace-lines")).toBe(false);
+    expect(visible()).toEqual([[null, "end"]]);
     fireEvent.click(screen.getByText("末尾を表示"));
     expect(await screen.findByText(/先頭 5 MB/)).toBeTruthy();
     expect(body().textContent).toBe("start\n");
