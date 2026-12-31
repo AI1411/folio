@@ -405,6 +405,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         rowNumbers: rowNumbers.slice(first, last + 1),
         name: tab?.activeSheetName ?? "",
       }),
+    valueAt: (row, col) => displayRows[row]?.[col],
     filterItems: (row, col) => {
       if (!displayRows[row]) return [];
       const cell = { column: headers[col], columnIndex: col, value: displayRows[row][col] ?? "" };

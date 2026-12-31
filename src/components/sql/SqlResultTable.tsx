@@ -87,6 +87,7 @@ export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubl
         rows.slice(first, last + 1).map((r) => r.map((cell) => cell ?? "")),
         name
       ),
+    valueAt: (row, col) => rows[row]?.[col],
   });
 
   return (

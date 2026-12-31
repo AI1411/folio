@@ -3,6 +3,7 @@ import type React from "react";
 import { ContextMenu, type ContextMenuItem } from "../ContextMenu";
 import type { SelectedCell } from "../../stores/csvStore";
 import { showError, showInfo } from "../../stores/toastStore";
+import { valueItems } from "../../lib/valueItems";
 import { copyText } from "../../lib/clipboard";
 import { formatRows, ROW_FORMATS } from "../../lib/rowFormats";
 import type { CopyTable, RowFormat } from "../../lib/rowFormats";
@@ -14,6 +15,8 @@ interface RowCopyMenuOptions {
   onSelect: (anchor: SelectedCell, focus: SelectedCell) => void;
   /** first 行目から last 行目まで (表示順、0 始まり、両端を含む) をコピー用の表にする */
   loadTable: (first: number, last: number) => CopyTable | Promise<CopyTable>;
+  /** 右クリックしたセルの値。まだ読み込んでいなければ undefined */
+  valueAt: (row: number, col: number) => string | null | undefined;
   /** 右クリックしたセルで絞り込む項目。まだ読み込んでいない行では空にする */
   filterItems?: (row: number, col: number) => ContextMenuItem[];
 }
@@ -25,6 +28,7 @@ export function useRowCopyMenu({
   selectedFocus,
   onSelect,
   loadTable,
+  valueAt,
   filterItems,
 }: RowCopyMenuOptions) {
   const [menu, setMenu] = useState<{ x: number; y: number; first: number; last: number; filters: ContextMenuItem[] } | null>(null);
@@ -44,7 +48,7 @@ export function useRowCopyMenu({
     }
     // コピーするのは行全体なので、選択の表示も行全体に広げる
     onSelect({ row: first, col: 0 }, { row: last, col: columnCount - 1 });
-    const filters = col === undefined ? [] : (filterItems?.(row, col) ?? []);
+    const filters = col === undefined ? [] : [...valueItems(valueAt(row, col) ?? ""), ...(filterItems?.(row, col) ?? [])];
     setMenu({ x: e.clientX, y: e.clientY, first, last, filters });
   };
 

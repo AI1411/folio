@@ -47,6 +47,7 @@ import { useShortcuts } from "./hooks/useShortcuts";
 import { useFileWatcher } from "./hooks/useFileWatcher";
 import { FileChangedDialog } from "./components/FileChangedDialog";
 import { BatchConvertDialog } from "./components/image/BatchConvertDialog";
+import { DecodeDialog } from "./components/DecodeDialog";
 import { SqlPanel } from "./components/sql/SqlPanel";
 import { ReviewView } from "./components/review/ReviewView";
 import { TracePanel } from "./components/trace/TracePanel";
@@ -679,6 +680,7 @@ function App() {
         />
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      <DecodeDialog />
       {batchOpen && <BatchConvertDialog />}
       {recentMenuOpen && (
         <RecentFilesMenu
