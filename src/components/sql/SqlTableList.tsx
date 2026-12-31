@@ -43,10 +43,7 @@ export function SqlTableList({ onInsert }: { onInsert: (text: string) => void })
   const toggleTable = useSqlStore((s) => s.toggleTable);
 
   return (
-    <div
-      className="w-60 shrink-0 overflow-y-auto border-r py-1 text-[0.929rem]"
-      style={{ borderColor: "var(--border-color)", backgroundColor: "var(--sidebar-bg)" }}
-    >
+    <div className="flex-1 overflow-y-auto py-1 text-[0.929rem]">
       {tables.length === 0 && fileErrors.length === 0 && (
         <div className="px-3 py-2 text-xs leading-relaxed" style={muted}>
           CSV、TSV、Excel、JSON、SQLite のファイルを開くと、ここに表として並びます。

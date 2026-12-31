@@ -683,7 +683,7 @@ function App() {
               </div>
             )}
           </div>
-          {sqlOpen && <SqlPanel />}
+          {sqlOpen && <SqlPanel onOpenPath={(path) => void openAndShow(path)} />}
           {tracing && <TracePanel />}
         </main>
         {commentsOpen && <CommentPanel onJump={(path, place) => { void openPlace(path, place); }} />}

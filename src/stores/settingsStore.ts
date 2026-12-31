@@ -35,6 +35,8 @@ interface SettingsState {
   agentAccess: boolean;
   /** AI エージェントに、見ている場所と、開いている表の中身も渡す。agentAccess も要る */
   agentView: boolean;
+  /** 実行した SQL を、アプリを閉じた後も残す */
+  keepSqlHistory: boolean;
   /** コメントをまとめてコピーするときと AI エージェントに渡すときに、引用や値の秘密を伏せる */
   redactQuotes: boolean;
   /** 利用者がドラッグで決めたサイドバーの幅 (px)。null なら表示中の内容に合わせた既定の幅 */
@@ -53,6 +55,7 @@ interface SettingsState {
   setTraceOnClick: (traceOnClick: boolean) => void;
   setAgentAccess: (agentAccess: boolean) => void;
   setAgentView: (agentView: boolean) => void;
+  setKeepSqlHistory: (keepSqlHistory: boolean) => void;
   setRedactQuotes: (redactQuotes: boolean) => void;
   setSidebarWidth: (width: number | null) => void;
   loadFromDisk: () => Promise<void>;
@@ -79,6 +82,7 @@ interface PersistedSettings {
   traceOnClick: boolean;
   agentAccess: boolean;
   agentView: boolean;
+  keepSqlHistory: boolean;
   redactQuotes: boolean;
   sidebarWidth: number | null;
 }
@@ -98,6 +102,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   traceOnClick: true,
   agentAccess: false,
   agentView: false,
+  keepSqlHistory: true,
   redactQuotes: false,
   sidebarWidth: null,
 };
@@ -150,6 +155,7 @@ export function parseSettings(value: unknown): PersistedSettings {
     traceOnClick: typeof s.traceOnClick === "boolean" ? s.traceOnClick : DEFAULT_SETTINGS.traceOnClick,
     agentAccess: s.agentAccess === true,
     agentView: s.agentView === true,
+    keepSqlHistory: s.keepSqlHistory !== false,
     redactQuotes: s.redactQuotes === true,
     sidebarWidth:
       typeof s.sidebarWidth === "number" && Number.isFinite(s.sidebarWidth) ? clampSidebar(s.sidebarWidth) : null,
@@ -231,6 +237,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
   },
 
+  setKeepSqlHistory: (keepSqlHistory) => {
+    set({ keepSqlHistory });
+    get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
+  },
+
   setRedactQuotes: (redactQuotes) => {
     set({ redactQuotes });
     get().saveToDisk().catch(() => showError("設定の保存に失敗しました"));
@@ -270,6 +281,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       traceOnClick: s.traceOnClick,
       agentAccess: s.agentAccess,
       agentView: s.agentView,
+      keepSqlHistory: s.keepSqlHistory,
       redactQuotes: s.redactQuotes,
       sidebarWidth: s.sidebarWidth,
     };
