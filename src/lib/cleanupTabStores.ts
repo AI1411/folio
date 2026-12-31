@@ -1,3 +1,4 @@
+import { forgetChart } from "../stores/chartStore";
 import { useCsvStore } from "../stores/csvStore";
 import { useDiffStore } from "../stores/diffStore";
 import { useImageStore } from "../stores/imageStore";
@@ -21,6 +22,7 @@ export function cleanupTabStores(tabId: string): void {
   useSqliteStore.getState().removeTab(tabId);
   useTreeStore.getState().removeTab(tabId);
   useReadMarksStore.getState().removeTab(tabId);
+  forgetChart(tabId);
   forgetScroll(tabId);
   forgetTextView(tabId);
 }
