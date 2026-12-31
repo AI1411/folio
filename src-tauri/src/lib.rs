@@ -19,7 +19,8 @@ pub mod markdown_commands;
 mod mcp;
 mod menu;
 mod number_trace;
-pub mod pdf_commands;
+pub mod parquet_table;
+mod pdf_commands;
 pub mod persistence_commands;
 pub mod read_marks_commands;
 mod schema_commands;
@@ -111,6 +112,9 @@ fn detect_format(path: &Path, bytes: &[u8]) -> Result<String, String> {
     if bytes.len() >= 8 && sqlite_commands::SQLITE_MAGIC.starts_with(&bytes[..8]) {
         return Ok("sqlite".to_string());
     }
+    if bytes.starts_with(parquet_table::PARQUET_MAGIC) {
+        return Ok("parquet".to_string());
+    }
     // XLSX / ZIP (PK header)
     if bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]) {
         return match path.extension().and_then(|e| e.to_str()) {
@@ -130,6 +134,12 @@ fn detect_format(path: &Path, bytes: &[u8]) -> Result<String, String> {
         Some("md") | Some("markdown") => Ok("markdown".to_string()),
         Some("pdf") => Ok("pdf".to_string()),
         Some("xlsx") => Ok("xlsx".to_string()),
+        Some("parquet")
+            if bytes.is_empty() || bytes.starts_with(parquet_table::ENCRYPTED_MAGIC) =>
+        {
+            Ok("parquet".to_string())
+        }
+        Some("parquet") => Err("Parquet のファイルではないか、壊れています".to_string()),
         // Thumbs.db のように、SQLite ではない .db もある
         Some(ext) if sqlite_commands::SQLITE_EXTENSIONS.contains(&ext) => {
             if bytes.is_empty() {
@@ -307,6 +317,7 @@ pub fn run() {
             xlsx_commands::export_xlsx_sheet_as_csv,
             file_watcher_commands::watch_file,
             file_watcher_commands::unwatch_file,
+            parquet_table::parquet_info,
             chart_image::copy_png,
             chart_image::save_png,
             persistence_commands::save_app_data,

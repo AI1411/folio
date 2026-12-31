@@ -219,7 +219,7 @@ fn relative_to(root: &Path, path: &Path) -> String {
 /// 検索の対象になるファイルを集める。上限に達したら false を返す
 fn collect_files(root: &Path, files: &mut Vec<SearchFile>) -> bool {
     walk_files(root, &mut |path, format| {
-        if format == "image" || format == "sqlite" {
+        if matches!(format.as_str(), "image" | "sqlite" | "parquet") {
             return true;
         }
         let Ok(meta) = fs::metadata(path) else {
@@ -448,7 +448,7 @@ fn search_path(
         return Err("100 MB を超えるため検索していません".to_string());
     }
     match format.as_str() {
-        "csv" | "tsv" => search_csv_cells(read_csv()?.as_ref(), target),
+        "csv" | "tsv" | "parquet" => search_csv_cells(read_csv()?.as_ref(), target),
         "xlsx" => crate::xlsx_commands::search_xlsx(path, target),
         "markdown" | "text" => search_lines(p, target),
         _ => Err(format!("検索できない形式です: {format}")),

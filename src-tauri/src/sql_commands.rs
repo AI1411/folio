@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use crate::csv_commands::{
     file_stamp, get_or_build_index, try_parse_entire_number, write_csv_export, CsvCache, CsvIndex,
-    ExportEncoding, FileStamp,
+    Declared, ExportEncoding, FileStamp,
 };
 use crate::json_table;
 use crate::number_trace;
@@ -312,6 +312,24 @@ pub(crate) fn csv_number(cell: &str) -> Option<Value> {
         .skip_while(|c| *c == '0')
         .count();
     (significant <= 15).then_some(Value::Real(number))
+}
+
+/// 表の値を数値として読む。列の型が分かっていれば、それに従う。文字として扱うなら None
+pub(crate) fn number_in(index: &CsvIndex, col: usize, cell: &str) -> Option<Value> {
+    match index.declared(col) {
+        None => csv_number(cell),
+        Some(Declared::Text) => None,
+        Some(Declared::Boolean) => Some(Value::Integer(i64::from(cell == "true"))),
+        Some(Declared::Integer) => cell.parse().ok().map(Value::Integer),
+        // SQLite に NaN は無い
+        Some(Declared::Real) => cell.parse().ok().map(|n: f64| {
+            if n.is_nan() {
+                Value::Null
+            } else {
+                Value::Real(n)
+            }
+        }),
+    }
 }
 
 /// Excel のシートの見出しの行。固定行があればその最後の行、無ければ文字だけの 1 行目。
@@ -886,7 +904,7 @@ impl Engine {
                 if has_text[i] || cell.is_empty() {
                     continue;
                 }
-                match csv_number(cell) {
+                match number_in(index, i, cell) {
                     Some(value) => kinds[i].add(&value),
                     None => has_text[i] = true,
                 }
@@ -912,7 +930,7 @@ impl Engine {
                 let row = (0..width).map(|i| match record.get(i) {
                     None | Some("") => Value::Null,
                     Some(cell) if kinds[i].text => Value::Text(cell.to_string()),
-                    Some(cell) => csv_number(cell).unwrap_or(Value::Null),
+                    Some(cell) => number_in(index, i, cell).unwrap_or(Value::Null),
                 });
                 row_index += 1;
                 insert
@@ -1435,6 +1453,54 @@ mod tests {
                 r#"SELECT u.name, sum(e.n) FROM events e JOIN users u ON u.id = e."user.id" GROUP BY 1"#
             ),
             [["佐藤", "2"]]
+        );
+    }
+
+    #[test]
+    fn joins_parquet_with_csv_using_the_declared_types() {
+        use crate::parquet_table::tests::Temp;
+        use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int64Array, StringArray};
+        use std::sync::Arc;
+        let columns: Vec<(&str, ArrayRef)> = vec![
+            (
+                "id",
+                Arc::new(Int64Array::from(vec![9_007_199_254_740_993, 7])),
+            ),
+            // 数字だけの文字の列は、文字のまま
+            ("code", Arc::new(StringArray::from(vec!["10", "20"]))),
+            // 17 桁の小数も数値のまま
+            ("n", Arc::new(Float64Array::from(vec![0.1 + 0.2, 1.5]))),
+            ("ok", Arc::new(BooleanArray::from(vec![Some(true), None]))),
+        ];
+        let temp = Temp::write("sql", columns, parquet::basic::Compression::SNAPPY);
+        let dir = Dir::new("parquet");
+        let files = [
+            SqlFile {
+                path: temp.path(),
+                delimiter: None,
+            },
+            dir.file("users.csv", "id,name\n9007199254740993,佐藤\n"),
+        ];
+        let state = SqlState::default();
+        let table = table_names(&state, &files)[0].clone();
+        assert_eq!(
+            rows(
+                &state,
+                &files,
+                &format!(
+                    r#"SELECT u.name, typeof(p.id), typeof(p.code), typeof(p.n), p.ok
+                       FROM "{table}" p JOIN users u ON u.id = p.id"#
+                )
+            ),
+            [["佐藤", "integer", "text", "real", "1"]]
+        );
+        assert_eq!(
+            rows(
+                &state,
+                &files,
+                &format!(r#"SELECT ok IS NULL, n + 1 FROM "{table}" WHERE id = 7"#)
+            ),
+            [["1", "2.5"]]
         );
     }
 

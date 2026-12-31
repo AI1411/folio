@@ -59,8 +59,8 @@ export function rangeOf(anchor: SelectedCell, focus: SelectedCell | null): CellR
   };
 }
 
-/** CsvViewer で見せている表 */
-export const isCsvTab = ({ format }: Pick<Tab, "format">) => format === "csv" || format === "tsv";
+/** CsvViewer で見せている表。CSV と同じ表で見せるもの。Parquet は Rust 側で CSV に直している */
+export const isCsvTab = ({ format }: Pick<Tab, "format">) => format === "csv" || format === "tsv" || format === "parquet";
 
 export interface ShownTable {
   /** Excel のシートか、SQLite の表 */

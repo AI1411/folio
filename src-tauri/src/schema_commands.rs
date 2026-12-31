@@ -6,7 +6,7 @@ use serde::{Deserializer, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 
-use crate::csv_commands::{get_or_build_index, CsvCache, CsvIndex};
+use crate::csv_commands::{get_or_build_index, CsvCache, CsvIndex, Declared};
 use crate::json_table;
 use crate::sql_commands::header_row;
 use crate::utils::catch_panic;
@@ -310,10 +310,12 @@ fn csv_columns(index: &CsvIndex) -> Result<(Vec<Column>, usize), String> {
             match record.get(i) {
                 None | Some("") => column.empty = true,
                 Some(_) if column.text => {}
-                Some(cell) => match number_kind(cell) {
-                    Some(true) => column.integer = true,
-                    Some(false) => column.real = true,
-                    None => column.text = true,
+                Some(cell) => match (index.declared(i), number_kind(cell)) {
+                    (Some(Declared::Boolean), _) => column.boolean = true,
+                    (Some(Declared::Real), _) => column.real = true,
+                    (Some(Declared::Text), _) | (_, None) => column.text = true,
+                    (_, Some(true)) => column.integer = true,
+                    (_, Some(false)) => column.real = true,
                 },
             }
         }

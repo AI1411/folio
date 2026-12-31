@@ -4,6 +4,8 @@ import type { FileInfo } from "../types";
 import { IMAGE_EXTENSIONS } from "./imageCommands";
 import { TEXT_EXTENSIONS } from "./textFormats";
 
+export const isParquetPath = (path: string) => /\.parquet$/i.test(path);
+
 /** Rust の sqlite_commands.rs の SQLITE_EXTENSIONS と合わせる */
 export const SQLITE_EXTENSIONS = ["db", "db3", "sqlite", "sqlite3"];
 
@@ -22,7 +24,7 @@ export async function showOpenDialog(): Promise<string | null> {
     filters: [
       {
         name: "Supported Files",
-        extensions: ["csv", "tsv", "pdf", "md", "markdown", "xlsx", ...SQLITE_EXTENSIONS, ...IMAGE_EXTENSIONS, ...TEXT_EXTENSIONS],
+        extensions: ["csv", "tsv", "pdf", "md", "markdown", "xlsx", "parquet", ...SQLITE_EXTENSIONS, ...IMAGE_EXTENSIONS, ...TEXT_EXTENSIONS],
       },
     ],
   });

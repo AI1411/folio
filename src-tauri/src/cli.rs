@@ -474,6 +474,7 @@ fn magic_extension(head: &[u8]) -> Option<&'static str> {
         (b"%PDF", "pdf"),
         (b"PK\x03\x04", "xlsx"),
         (crate::sqlite_commands::SQLITE_MAGIC, "sqlite"),
+        (crate::parquet_table::PARQUET_MAGIC, "parquet"),
         (b"\x89PNG\r\n\x1a\n", "png"),
         (b"\xff\xd8\xff", "jpg"),
         (b"GIF8", "gif"),

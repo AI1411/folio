@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use crate::csv_commands::{
-    get_or_build_index, read_rows_from_index, try_parse_entire_number, CsvCache, CsvIndex,
+    get_or_build_index, read_rows_from_index, try_parse_entire_number, CsvCache, CsvIndex, Declared,
 };
-use crate::sql_commands::{csv_number, header_row, CANCELLED};
+use crate::sql_commands::{header_row, number_in, CANCELLED};
 use crate::utils::catch_panic;
 use crate::xlsx_commands::{read_sheet_cells, SheetCells, XlsxCell};
 
@@ -348,14 +348,18 @@ fn profile(
     Ok((rows, columns))
 }
 
-fn csv_cell(text: &str) -> Cell<'_> {
+fn csv_cell<'a>(index: &CsvIndex, col: usize, text: &'a str) -> Cell<'a> {
     if text.trim().is_empty() {
         return Cell::Blank;
     }
-    match csv_number(text) {
+    let known = index.declared(col);
+    if matches!(known, Some(Declared::Text | Declared::Boolean)) {
+        return Cell::Text(text);
+    }
+    match number_in(index, col, text) {
         Some(Value::Integer(n)) => Cell::Number(text, n as f64),
         Some(Value::Real(n)) => Cell::Number(text, n),
-        _ if try_parse_entire_number(text).is_some() => Cell::Code(text),
+        _ if known.is_none() && try_parse_entire_number(text).is_some() => Cell::Code(text),
         _ => Cell::Text(text),
     }
 }
@@ -377,7 +381,7 @@ fn profile_csv(
                 check()?;
             }
             for (col, text) in record.iter().enumerate() {
-                visit(rows, col, csv_cell(text));
+                visit(rows, col, csv_cell(index, col, text));
             }
             rows += 1;
         }

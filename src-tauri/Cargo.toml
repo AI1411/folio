@@ -51,6 +51,10 @@ icu_normalizer = "~2.2"
 # 前回読んだ版との比較。数十万行の表でも待たせない
 imara-diff = { version = "0.2", default-features = false }
 
+# Parquet の読み込み。書き込みと、使われることの少ない brotli は入れない
+parquet = { version = "60", default-features = false, features = ["arrow", "snap", "flate2-rust_backend", "zstd", "lz4"] }
+arrow-array = { version = "60", default-features = false }
+arrow-schema = { version = "60", default-features = false }
 # 画面で描いた PNG を受け取る。画像の変換でも使う
 base64 = "0.22"
 

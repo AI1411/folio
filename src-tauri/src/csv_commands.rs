@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use crate::json_table;
+use crate::parquet_table;
 use crate::utils::{atomic_write, atomic_write_with, catch_panic, decode_file, require_extension};
 
 // ─── Data Types ───────────────────────────────────────────────────────────────
@@ -78,9 +79,24 @@ pub struct CsvIndex {
     /// Length is always `row_count + 1`.
     pub row_offsets: Vec<usize>,
     pub note: Option<String>,
+    /// 元のファイルに列の型が書かれているとき (Parquet) の型。None の列は、値から決める
+    pub declared: Vec<Option<Declared>>,
+}
+
+/// 元のファイルに書かれている列の型
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Declared {
+    Integer,
+    Real,
+    Boolean,
+    Text,
 }
 
 impl CsvIndex {
+    pub(crate) fn declared(&self, col: usize) -> Option<Declared> {
+        self.declared.get(col).copied().flatten()
+    }
+
     pub fn row_count(&self) -> usize {
         self.row_offsets.len().saturating_sub(1)
     }
@@ -220,6 +236,7 @@ pub(crate) fn build_index_from_content(
         headers,
         row_offsets,
         note: None,
+        declared: Vec::new(),
     })
 }
 
@@ -229,6 +246,12 @@ pub(crate) fn build_csv_index(path: &str, delimiter: Option<String>) -> Result<C
         let table = json_table::read_table(path)?;
         let mut index = build_index_from_content(path, table.csv, table.encoding, b',')?;
         index.note = table.note;
+        return Ok(index);
+    }
+    if parquet_table::is_parquet(path) {
+        let table = parquet_table::read_table(path)?;
+        let mut index = build_index_from_content(path, table.csv, "UTF-8".into(), b',')?;
+        index.declared = table.declared;
         return Ok(index);
     }
     check_csv_file(path)?;

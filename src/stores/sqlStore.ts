@@ -60,7 +60,7 @@ interface SqlState {
 
 export function isTableTab(tab: Tab): boolean {
   if (tab.format === "text") return isJsonTablePath(tab.filePath);
-  return tab.format !== undefined && ["csv", "tsv", "xlsx", "sqlite"].includes(tab.format);
+  return tab.format !== undefined && ["csv", "tsv", "parquet", "xlsx", "sqlite"].includes(tab.format);
 }
 
 /** 開いているタブのうち、SQL の表にできるもの */

@@ -126,7 +126,8 @@ export function saveTab(tab: Tab): SavedTab {
   const path = tab.filePath;
   switch (tab.format) {
     case "csv":
-    case "tsv": {
+    case "tsv":
+    case "parquet": {
       const csv = useCsvStore.getState().tabs[tab.id];
       if (!csv) return { path };
       return {
@@ -177,6 +178,7 @@ export function seedTab(tabId: string, format: FileInfo["format"], saved: SavedT
   switch (format) {
     case "csv":
     case "tsv":
+    case "parquet":
       useCsvStore.getState().initTab(tabId);
       useCsvStore.setState((s) => ({
         tabs: { ...s.tabs, [tabId]: { ...s.tabs[tabId], scroll, sort, filters, columnWidths, pinnedCount } },
