@@ -8,6 +8,7 @@ use std::fmt;
 
 use crate::csv_commands::{get_or_build_index, CsvCache, CsvIndex};
 use crate::json_table;
+use crate::sql_commands::header_row;
 use crate::utils::catch_panic;
 use crate::xlsx_commands::{column_letters, read_sheet_cells, SheetCells, XlsxCell};
 
@@ -350,15 +351,7 @@ fn sheet_columns(sheet: SheetCells) -> Result<(Vec<Column>, usize), String> {
     if cols == 0 {
         return Err("シートにデータがありません".into());
     }
-    let header_row = if frozen_rows > 0 {
-        Some(frozen_rows - 1)
-    } else {
-        cells
-            .iter()
-            .take_while(|(row, ..)| *row == 0)
-            .all(|(_, _, cell)| cell.cell_type == "string")
-            .then_some(0)
-    };
+    let header_row = header_row(&cells, frozen_rows);
     let first_row = header_row.map_or(0, |row| row + 1);
     let mut columns: Vec<Column> = (0..cols).map(|_| Column::default()).collect();
     let mut filled = vec![0; cols];
