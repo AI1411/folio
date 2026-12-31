@@ -103,6 +103,14 @@
         "role": "Viewer"
       },
       {
+        "name": "Parquet",
+        "ext": [
+          "parquet"
+        ],
+        "mimeType": "application/vnd.apache.parquet",
+        "role": "Viewer"
+      },
+      {
         "name": "SQLite",
         "ext": [
           "db",
