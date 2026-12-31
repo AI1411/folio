@@ -337,7 +337,7 @@ fn profile(
             distinct_capped: tally.capped,
             min,
             max,
-            mean: is_number.then(|| tally.sum / tally.numbers as f64),
+            mean: is_number.then_some(tally.sum / tally.numbers as f64),
             bins,
             top,
             odd,
