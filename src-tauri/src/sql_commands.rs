@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::csv_commands::{
     file_stamp, get_or_build_index, try_parse_entire_number, write_csv_export, CsvCache, CsvIndex,
@@ -105,12 +105,24 @@ struct Control {
     cleaning: AtomicBool,
     /// 利用者の SQL を準備している間だけ、SELECT 以外を拒否する
     user_sql: AtomicBool,
+    /// 時間の上限があるとき、これを過ぎたら中止とみなす
+    deadline: Mutex<Option<Instant>>,
 }
 
 impl Control {
     fn cancelled(&self) -> bool {
         !self.cleaning.load(Ordering::Relaxed)
-            && self.epoch.load(Ordering::Relaxed) != self.running.load(Ordering::Relaxed)
+            && (self.epoch.load(Ordering::Relaxed) != self.running.load(Ordering::Relaxed)
+                || self.is_late())
+    }
+
+    fn is_late(&self) -> bool {
+        let deadline = self.deadline.lock().unwrap_or_else(|e| e.into_inner());
+        deadline.is_some_and(|at| Instant::now() > at)
+    }
+
+    fn set_deadline(&self, at: Option<Instant>) {
+        *self.deadline.lock().unwrap_or_else(|e| e.into_inner()) = at;
     }
 
     fn check(&self) -> Result<(), String> {
@@ -134,6 +146,16 @@ impl SqlState {
         files: &[SqlFile],
         f: impl FnOnce(&mut Engine) -> Result<T, String>,
     ) -> Result<T, String> {
+        self.with_engine_within(files, None, f)
+    }
+
+    /// limit を過ぎたら、中止したときと同じように止める。順番を待つ時間は数えない
+    pub(crate) fn with_engine_within<T>(
+        &self,
+        files: &[SqlFile],
+        limit: Option<Duration>,
+        f: impl FnOnce(&mut Engine) -> Result<T, String>,
+    ) -> Result<T, String> {
         let epoch = self.control.epoch.load(Ordering::Relaxed);
         let mut guard = self.engine.lock().unwrap_or_else(|poisoned| {
             // 途中で panic したデータベースは使い回さない
@@ -143,6 +165,8 @@ impl SqlState {
             guard
         });
         self.control.running.store(epoch, Ordering::Relaxed);
+        self.control
+            .set_deadline(limit.map(|limit| Instant::now() + limit));
         self.control.check()?;
         let engine = match guard.as_mut() {
             Some(engine) => engine,
@@ -150,6 +174,17 @@ impl SqlState {
         };
         engine.sync(files)?;
         f(engine)
+    }
+
+    /// 実行中と順番待ちの処理を止める
+    pub(crate) fn cancel(&self) {
+        self.control.epoch.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 写した表をすべて捨てる
+    pub(crate) fn release(&self) {
+        self.cancel();
+        *self.engine.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -718,7 +753,7 @@ impl Engine {
     }
 
     /// 表をデータベースへ写す。読み込み済みなら何もしない
-    fn load(&mut self, index: usize, cache: &CsvCache) -> Result<SqlTableInfo, String> {
+    pub(crate) fn load(&mut self, index: usize, cache: &CsvCache) -> Result<SqlTableInfo, String> {
         let source = &self.sources[index];
         if let Some(info) = &source.info {
             return Ok(info.clone());
@@ -1110,7 +1145,7 @@ impl Engine {
     }
 
     /// 結果を 1 行ずつ `f` に渡し、列名を返す。`f` が false を返したら終える
-    fn for_each_result(
+    pub(crate) fn for_each_result(
         &mut self,
         query: &str,
         cache: &CsvCache,
@@ -1278,7 +1313,7 @@ pub fn export_sql(
 /// 実行中と順番待ちの処理を止める。
 #[tauri::command(async)]
 pub fn cancel_sql(state: tauri::State<'_, SqlState>) {
-    state.control.epoch.fetch_add(1, Ordering::Relaxed);
+    state.cancel();
 }
 
 #[cfg(test)]

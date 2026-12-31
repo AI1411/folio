@@ -21,6 +21,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// 画面側が答えるのを待つ時間
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
+/// 表を読み込んだり SQL を実行したりする依頼では、長めに待つ (上限は agent_sql.rs)
+const TABLE_REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 /// 接続した相手が依頼を書き終えるのを待つ時間
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
@@ -32,6 +34,13 @@ pub(crate) struct Request {
 }
 
 pub(crate) type Reply = Result<Value, String>;
+
+fn reply_timeout(method: &str) -> Duration {
+    match method {
+        "list_tables" | "query_tables" => TABLE_REPLY_TIMEOUT,
+        _ => REPLY_TIMEOUT,
+    }
+}
 
 /// Tauri の app_data_dir と同じ場所。`folio mcp` は Tauri を起動しないので、自分で組み立てる
 fn data_dir() -> Result<PathBuf, String> {
@@ -64,7 +73,7 @@ pub(crate) fn ask(method: &str, params: Value) -> Reply {
 }
 
 fn send(mut stream: UnixStream, method: &str, params: Value) -> io::Result<Reply> {
-    stream.set_read_timeout(Some(REPLY_TIMEOUT + READ_TIMEOUT))?;
+    stream.set_read_timeout(Some(reply_timeout(method) + READ_TIMEOUT))?;
     let mut line = serde_json::to_vec(&Request {
         method: method.to_string(),
         params,
@@ -181,6 +190,7 @@ fn ask_frontend(app: &AppHandle, pending: &Pending, request: Request) -> Reply {
     let lock = || pending.waiting.lock().unwrap_or_else(|e| e.into_inner());
     lock().insert(id, sender);
     let opens = request.method == "open_file";
+    let timeout = reply_timeout(&request.method);
     let result = app
         .emit(
             "agent-request",
@@ -193,7 +203,7 @@ fn ask_frontend(app: &AppHandle, pending: &Pending, request: Request) -> Reply {
         .map_err(|e| e.to_string())
         .and_then(|()| {
             reply
-                .recv_timeout(REPLY_TIMEOUT)
+                .recv_timeout(timeout)
                 .map_err(|_| "Folio did not answer in time.".to_string())?
         });
     lock().remove(&id);

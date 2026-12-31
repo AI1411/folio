@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { VirtualTable } from "../csv/VirtualTable";
 import { useRowCopyMenu } from "../csv/useRowCopyMenu";
+import { rangeOf, type CellRange } from "../../lib/cellPassage";
 import { compareForSort } from "../../lib/compareCellValues";
 import { csvCopyTable } from "../../lib/rowFormats";
 import type { SelectedCell } from "../../stores/csvStore";
@@ -26,7 +27,7 @@ interface ControlledView {
  * 問い合わせの結果。見出しのクリックで、表示している行の中だけを並べ替える。
  * view を渡すと、並べ替えは呼び出し元に任せて、渡された順に出す
  */
-export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubleClick, view, styleOf }: {
+export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubleClick, view, styleOf, onSelectionChange }: {
   result: SqlResult;
   /** INSERT 文としてコピーするときの表の名前 */
   name?: string;
@@ -37,6 +38,8 @@ export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubl
   view?: ControlledView;
   /** セルの色など。row は並べ替える前の、result.rows での番号 */
   styleOf?: (row: number, col: number) => React.CSSProperties;
+  /** 選んだ範囲が変わるたびに呼ぶ。何度描画しても同じ関数を渡す */
+  onSelectionChange?: (selection: CellRange | null) => void;
 }) {
   const [ownSort, setSort] = useState<SqlSort | null>(null);
   const [ownWidths, setOwnWidths] = useState<Record<number, number>>({});
@@ -44,6 +47,10 @@ export function SqlResultTable({ result, name = "result", rowNumbers, onRowDoubl
   const setColumnWidths = view?.onColumnWidths ?? setOwnWidths;
   const sort = view ? view.sort : ownSort;
   const [selection, setSelection] = useState<{ anchor: SelectedCell; focus: SelectedCell } | null>(null);
+
+  useEffect(() => {
+    onSelectionChange?.(selection && rangeOf(selection.anchor, selection.focus));
+  }, [selection, onSelectionChange]);
 
   /** 表示している順に並べた、result.rows での番号 */
   const order = useMemo(() => {
