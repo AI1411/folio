@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -19,22 +19,32 @@ import { formatPrompt, parseComments, placeLabel, type Comment } from "../lib/co
 import { pickPassage } from "../lib/passage";
 import { useCommentStore } from "../stores/commentStore";
 import { useFolderStore } from "../stores/folderStore";
+import { finishShown, useReviewedStore } from "../stores/reviewedStore";
 import { useReviewStore } from "../stores/reviewStore";
 import { useTabStore } from "../stores/tabStore";
-import type { ChangedFile, ChangeList, DiffLine } from "../types";
+import type { ChangedFile, ChangeList, DiffLine, Revisions } from "../types";
 
 const mockInvoke = vi.mocked(invoke);
 const file = (path: string, over: Partial<ChangedFile> = {}): ChangedFile => ({
-  path, from: null, change: "modified", added: 1, removed: 1, stamp: "1", ...over,
+  path, from: null, change: "modified", added: 1, removed: 1, id: "0..1", ...over,
 });
 const a = file("a.ts");
 const b = file("src/b.ts", { change: "renamed", from: "src/old.ts" });
 const c = file("src/c.png", { change: "deleted", added: null, removed: null });
 let list: ChangeList | string;
 let lines: DiffLine[];
+const commit = { id: "c0ffee00", short: "c0ffee0", subject: "直した", is_merge: false };
+const revisions: Revisions = {
+  branches: ["origin/main", "main"],
+  default_branch: "origin/main",
+  commits: [
+    { ...commit, author: "AI", time: 1_790_000_000 },
+    { id: "beef0000", short: "beef000", subject: "足した", author: "人", time: 1_780_000_000, is_merge: true },
+  ],
+};
 
 beforeEach(() => {
-  list = { commit: "abc1234", files: [a, b, c], truncated: false };
+  list = { commit: "abc1234", branch: null, files: [a, b, c], truncated: false };
   lines = [
     { left: 1, right: 1, after: "same", same: true },
     { left: 2, right: 2, before: "old two", after: "new two", same: false },
@@ -46,11 +56,13 @@ beforeEach(() => {
       if (typeof list === "string") throw list;
       return structuredClone(list);
     }
+    if (cmd === "git_revisions") return revisions;
     if (cmd === "diff_change") return { kind: "text", base: "前回のコミット (abc1234)", lines };
     return null;
   });
   useFolderStore.setState({ root: "/r" });
-  useReviewStore.setState({ root: null, list: null, error: null, shown: null });
+  useReviewStore.setState({ root: null, scope: { kind: "working" }, picking: false, revisions: null, list: null, error: null, shown: null });
+  useReviewedStore.setState({ marks: new Set() });
   useCommentStore.setState({ comments: [], draft: null, draftBody: "", isOpen: false });
 });
 
@@ -59,14 +71,15 @@ describe("変更の一覧", () => {
     await act(() => useReviewStore.getState().refresh());
     render(<ChangesPanel root="/r" onOpenFile={() => {}} />);
     expect(screen.getByText("3 ファイル")).toBeTruthy();
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+    const files = () => within(screen.getByRole("listbox", { name: "変更したファイル" })).getAllByRole("option");
+    expect(files().map((o) => o.textContent)).toEqual([
       "変更a.ts+1 −1", "名前b.tssrc+1 −1", "削除c.pngsrc",
     ]);
-    const box = screen.getByRole("listbox");
+    const box = screen.getByRole("listbox", { name: "変更したファイル" });
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "ArrowDown" });
     expect(useReviewStore.getState().shown?.path).toBe("src/b.ts");
-    fireEvent.contextMenu(screen.getAllByRole("option")[2]);
+    fireEvent.contextMenu(files()[2]);
     expect(screen.queryByText("ファイルを開く")).toBeNull();
   });
 
@@ -85,7 +98,7 @@ describe("変更の一覧", () => {
     step(1);
     expect(shown()).toBe("src/c.png");
     show(b);
-    list = { commit: "abc1234", files: [a, c], truncated: false };
+    list = { commit: "abc1234", branch: null, files: [a, c], truncated: false };
     await refresh();
     expect(shown()).toBe("src/b.ts");
     step(1);
@@ -112,10 +125,92 @@ describe("変更の一覧", () => {
   });
 });
 
+describe("見る範囲", () => {
+  const scopes = () => mockInvoke.mock.calls.filter(([cmd]) => cmd === "git_changes").map(([, args]) => (args as { scope: unknown }).scope);
+  const choose = (value: string) => fireEvent.change(screen.getByLabelText("変更を見る範囲"), { target: { value } });
+
+  it("ブランチ全体では、元のブランチを自動で選び、変えられる", async () => {
+    await act(() => useReviewStore.getState().refresh());
+    render(<ChangesPanel root="/r" onOpenFile={() => {}} />);
+    choose("branch");
+    expect(await screen.findByText("自動 (origin/main)")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("元のブランチ"), { target: { value: "main" } });
+    await waitFor(() => expect(scopes()).toEqual([
+      { kind: "working" }, { kind: "branch", base: null }, { kind: "branch", base: "main" },
+    ]));
+  });
+
+  it("元のブランチが見つからなければ、理由と選ぶ欄を出す", async () => {
+    list = "元のブランチが見つかりません";
+    await act(() => useReviewStore.getState().setScope({ kind: "branch", base: null }));
+    render(<ChangesPanel root="/r" onOpenFile={() => {}} />);
+    expect(screen.getByRole("alert").textContent).toContain("見つかりません");
+    expect(await screen.findByRole("option", { name: "main" })).toBeTruthy();
+  });
+
+  it("コミットを絞り込んで選ぶと、そのコミットの変更を出し、調べ直さない", async () => {
+    await act(() => useReviewStore.getState().refresh());
+    render(<ChangesPanel root="/r" onOpenFile={() => {}} />);
+    choose("commit");
+    fireEvent.change(await screen.findByLabelText("コミットを絞り込む"), { target: { value: "直し ai" } });
+    expect(screen.queryByText("足した")).toBeNull();
+    fireEvent.click(screen.getByText("直した"));
+    await screen.findByText("3 ファイル");
+    expect(scopes()[1]).toEqual({ kind: "commit", ...commit });
+    await act(() => useReviewStore.getState().refresh());
+    expect(scopes()).toHaveLength(2);
+  });
+
+  it("前の範囲を調べている途中で変えても、前の結果を出さない", async () => {
+    let finish: (list: ChangeList) => void = () => {};
+    mockInvoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const first = useReviewStore.getState().refresh();
+    await Promise.resolve();
+    const second = useReviewStore.getState().setScope({ kind: "commit", ...commit });
+    finish({ commit: "old", branch: null, files: [], truncated: false });
+    await Promise.all([first, second]);
+    expect(useReviewStore.getState()).toMatchObject({ scope: { kind: "commit" }, list: { commit: "abc1234" } });
+  });
+});
+
+describe("確認済みの印", () => {
+  it("残りの件数を出し、中身が変わると外れ、読み直しても残る", async () => {
+    await act(() => useReviewStore.getState().refresh());
+    render(<ChangesPanel root="/r" onOpenFile={() => {}} />);
+    fireEvent.click(screen.getByLabelText("a.ts を確認済みにする"));
+    fireEvent.click(screen.getByLabelText("src/b.ts を確認済みにする"));
+    expect(screen.getByText("残り 1")).toBeTruthy();
+
+    const saved = mockInvoke.mock.calls.filter(([cmd]) => cmd === "save_app_data").pop()![1] as { value: string };
+    useReviewedStore.setState({ marks: new Set() });
+    mockInvoke.mockImplementationOnce(async () => saved.value);
+    await act(() => useReviewedStore.getState().loadFromDisk());
+    expect(screen.getByText("残り 1")).toBeTruthy();
+
+    list = { commit: "abc1234", branch: null, files: [{ ...a, id: "0..2" }, b, c], truncated: false };
+    await act(() => useReviewStore.getState().refresh());
+    expect(screen.getByText("残り 2")).toBeTruthy();
+    // コミットしただけなら、別の範囲で見ても付いたまま
+    await act(() => useReviewStore.getState().setScope({ kind: "commit", ...commit }));
+    expect((screen.getByLabelText("src/b.ts を確認済みにする") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("確認済みにすると、まだ見ていない次のファイルへ移る", async () => {
+    await useReviewStore.getState().refresh();
+    useReviewedStore.getState().set("/r", b, true);
+    useReviewStore.getState().show(a);
+    const shown = () => useReviewStore.getState().shown?.path;
+    expect(finishShown()).toBe(true);
+    expect(shown()).toBe("src/c.png");
+    expect(finishShown()).toBe(false);
+    expect(shown()).toBe("src/c.png");
+  });
+});
+
 describe("差分のレビュー", () => {
   const Shown = () => {
     const shown = useReviewStore((s) => s.shown);
-    return shown && <ReviewView key={shown.path} root="/r" file={shown} onOpenFile={() => {}} />;
+    return shown && <ReviewView key={shown.path} root="/r" file={shown} onOpenFile={() => {}} onFinish={finishShown} />;
   };
   const show = async (target: ChangedFile) => {
     await useReviewStore.getState().refresh();
@@ -128,10 +223,10 @@ describe("差分のレビュー", () => {
   it("ファイルが書き換わると比べ直し、消えると知らせる", async () => {
     await show(b);
     expect(diffs()[0][1]).toMatchObject({ root: "/r", path: "src/b.ts", from: "src/old.ts" });
-    list = { commit: "abc1234", files: [a, { ...b, stamp: "2" }, c], truncated: false };
+    list = { commit: "abc1234", branch: null, files: [a, { ...b, id: "0..2" }, c], truncated: false };
     await act(() => useReviewStore.getState().refresh());
     await waitFor(() => expect(diffs()).toHaveLength(2));
-    list = { commit: "def", files: [a, c], truncated: false };
+    list = { commit: "def", branch: null, files: [a, c], truncated: false };
     await act(() => useReviewStore.getState().refresh());
     expect(screen.getByText(/一覧から無くなりました/)).toBeTruthy();
     expect(screen.queryByText("ファイルを開く")).toBeNull();
@@ -182,6 +277,32 @@ describe("差分のレビュー", () => {
     act(() => useCommentStore.getState().setDraftBody("消さないで"));
     await act(() => useCommentStore.getState().addDraft());
     expect([...document.querySelectorAll("[data-commented]")].map((el) => el.textContent)).toEqual(["2old two", "3old three"]);
+  });
+});
+
+describe("過去のコミットの行へのコメント", () => {
+  it("右側の行も、今のファイルの行と区別する", async () => {
+    const scope = { kind: "commit", ...commit } as const;
+    await useReviewStore.getState().setScope(scope);
+    useReviewStore.getState().show(a);
+    render(<ReviewView root="/r" file={a} onOpenFile={() => {}} onFinish={() => {}} />);
+    fireEvent.click(await screen.findByText("確認済みにして次へ"));
+    const right = document.querySelectorAll('[data-side="right"]');
+    const range = document.createRange();
+    range.selectNodeContents(right[1].querySelector("[data-line-text]")!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    const passage = pickPassage(undefined)!;
+    expect(passage.place).toEqual({ kind: "old_lines", from: 2, to: 2, base: "コミット c0ffee0", path: null, after: true, scope });
+    useCommentStore.getState().startDraft(passage);
+    useCommentStore.getState().setDraftBody("ここ");
+    await act(() => useCommentStore.getState().addDraft());
+    expect([...document.querySelectorAll("[data-commented]")].map((el) => el.textContent)).toEqual(["2new two"]);
+    const { comments } = useCommentStore.getState();
+    expect(formatPrompt(comments, "/r")).toContain("## 1. a.ts の、コミット c0ffee0 の 2 行目（今のファイルの行番号ではありません）");
+    expect(parseComments(JSON.parse(JSON.stringify(comments)))).toEqual(comments);
+    const before = { ...comments[0], place: { kind: "old_lines", from: 2, to: 2, base: "1 つ前のコミット (def)", path: null, scope } } as Comment;
+    expect(placeLabel(before.place)).toBe("コミット c0ffee0 で変わる前の 2 行目");
   });
 });
 
