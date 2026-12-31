@@ -182,6 +182,8 @@ export interface XlsxSheetData {
   total_cols: number;
   /** rows の各行の列数。total_cols が上限を超えると切り詰められる。省略時は total_cols */
   loaded_cols?: number;
+  /** rows の左上が、シートの何行目の何列目か (0 始まり)。省略時は左上の角 */
+  start?: [row: number, col: number];
   freeze_pane: FreezePane;
 }
 
@@ -316,7 +318,8 @@ export interface FolderFileList {
 export type HitPlace =
   /** row が null なら CSV の見出し行。sheet は Excel のときだけ入る */
   | { kind: "cell"; row: number | null; col: number; column: string; sheet: string | null }
-  | { kind: "line"; line: number }
+  /** cols があれば、行全体ではなくその列だけを選ぶ。sheet は Excel のときだけ入る */
+  | { kind: "line"; line: number; cols?: [from: number, to: number]; sheet?: string | null }
   | { kind: "page"; pageIndex: number; matchIndexOnPage: number };
 
 export interface SearchHit {

@@ -74,7 +74,7 @@ function xlsxCopyCell(cell: XlsxCell | undefined): CopyCell {
 }
 
 /** 列名の行。固定行があればその最後の行、無ければ文字列だけが並ぶ 1 行目 */
-function findHeaderRow(sheetRows: XlsxCell[][], freezeRows: number): number | null {
+export function findHeaderRow(sheetRows: XlsxCell[][], freezeRows: number): number | null {
   const index = freezeRows > 0 ? freezeRows - 1 : 0;
   const filled = (sheetRows[index] ?? []).filter((c) => c.value !== "");
   if (filled.length === 0) return null;

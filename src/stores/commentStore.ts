@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { anchorOf, formatPrompt, isUnresolved, parseComments, relocate, type Comment } from "../lib/comments";
+import { anchorOf, formatPrompt, groupByFile, isUnresolved, parseComments, redactQuote, relocate, type Comment } from "../lib/comments";
+import { relocateCells } from "../lib/locateRows";
 import { Redactor } from "../lib/redact";
 import { useSettingsStore } from "./settingsStore";
 import { copyText } from "../lib/clipboard";
@@ -93,7 +94,7 @@ export const useCommentStore = create<CommentState>((set, get) => {
         place,
         quote,
         body: draftBody.trim(),
-        anchor: source === null ? null : anchorOf(source, place),
+        anchor: draft.anchor !== undefined ? draft.anchor : source === null ? null : anchorOf(source, place),
         stale: false,
       };
       save([...get().comments, comment]);
@@ -112,10 +113,19 @@ export const useCommentStore = create<CommentState>((set, get) => {
     clearResolved: () => drop((c) => !isUnresolved(c)),
 
     refresh: async () => {
-      const paths = [...new Set(get().comments.filter((c) => c.anchor !== null).map((c) => c.filePath))];
+      const anchored = get().comments.filter((c) => c.anchor !== null);
+      const paths = [...new Set(anchored.filter((c) => c.place.kind === "lines").map((c) => c.filePath))];
+      const tables = groupByFile(anchored.filter((c) => c.place.kind === "cells"));
+      const moved = new Map((await Promise.all(tables.map(([path, list]) => relocateCells(path, list)))).flat().map((c) => [c.id, c]));
       const sources = new Map(await Promise.all(paths.map(async (p) => [p, await readSource(p)] as const)));
       let changed = false;
       const next = get().comments.map((c) => {
+        const cells = moved.get(c.id);
+        if (cells && c.place.kind === "cells") {
+          if (cells.place === c.place && cells.stale === c.stale) return c;
+          changed = true;
+          return { ...c, place: cells.place, stale: cells.stale };
+        }
         const source = sources.get(c.filePath);
         if (typeof source !== "string") return c;
         const now = relocate(c, source);
@@ -132,7 +142,7 @@ export const useCommentStore = create<CommentState>((set, get) => {
       const redactor = useSettingsStore.getState().redactQuotes ? new Redactor() : null;
       const comments = get()
         .comments.filter(isUnresolved)
-        .map((c) => (redactor ? { ...c, quote: redactor.text(c.quote) } : c));
+        .map((c) => (redactor ? redactQuote(c, redactor) : c));
       try {
         await copyText(formatPrompt(comments, useFolderStore.getState().root));
         showInfo(`${comments.length} 件のコメントをコピーしました。${redacted(redactor)}`, {

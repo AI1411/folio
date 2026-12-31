@@ -171,6 +171,12 @@ async function openPlace(path: string, place: PassagePlace): Promise<void> {
     showInfo("このコメントを付けた変更は、もう一覧にありません");
     return openAtLine(path, null);
   }
+  if (place.kind === "cells") {
+    if (!(await openAndShow(path))) return;
+    const { rows, cols, whole, sheet } = place;
+    const span: [number, number] = [cols[0], cols[cols.length - 1]];
+    return useSearchStore.getState().goToLine(path, rows[0] - 1, { sheet, ...(!whole && { cols: span }) });
+  }
   if (place.kind !== "page") return openAtLine(path, place.kind === "lines" ? place.from - 1 : null);
   if (!(await openAndShow(path))) return;
   const tabId = useTabStore.getState().activeTabId!;

@@ -2,6 +2,9 @@ import { usePdfStore } from "../stores/pdfStore";
 import { useMarkdownStore } from "../stores/markdownStore";
 import type { Tab } from "../stores/tabStore";
 import type { ReviewScope } from "../types";
+import { useDiffStore } from "../stores/diffStore";
+import { useReviewStore } from "../stores/reviewStore";
+import { isCsvTab, pickCells, type CellsPlace } from "./cellPassage";
 import { linesOf } from "./unreadBlocks";
 
 /**
@@ -24,6 +27,7 @@ export type PassagePlace =
       scope?: ReviewScope;
     }
   | { kind: "page"; page: number }
+  | CellsPlace
   | { kind: "none" };
 
 export interface Passage {
@@ -32,6 +36,8 @@ export interface Passage {
   quote: string;
   /** 編集中の入力欄から選んだときの、本文全体。ディスクの内容とは違うことがある */
   source: string | null;
+  /** 表の行を探し直すために控えたもの。文章では、source から作るので省く */
+  anchor?: string;
 }
 
 const newlines = (s: string) => s.split("\n").length - 1;
@@ -122,6 +128,10 @@ export function pickPassage(tab: Tab | undefined): Passage | null {
     if (inDiff) return inDiff;
   }
   if (!tab) return null;
+  if (isCsvTab(tab) || tab.format === "xlsx") {
+    // 差分が上に重なっているときは、後ろの表で選んだままのセルには付けない
+    return useReviewStore.getState().shown || useDiffStore.getState().bases[tab.id] ? null : pickCells(tab);
+  }
   const view = document.querySelector(`[data-tab-view="${CSS.escape(tab.id)}"]`);
   if (!view) return null;
 

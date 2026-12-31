@@ -55,6 +55,8 @@ interface VirtualTableProps {
   initialScroll?: ScrollPosition | null;
   /** スクロールが止まったときと、表が画面から外れるときに、スクロール位置を渡す */
   onScrollKeep?: (position: ScrollPosition) => void;
+  /** コメントを付けたセルか。rowNumber は、左端に出す行番号 */
+  isCommented?: (rowNumber: number, col: number) => boolean;
   /** 前回読んだ後の変化の印。index は表示順の行 */
   unreadOfRow?: (index: number) => MarkKind | null;
   /** 見出しの行の印 */
@@ -107,6 +109,7 @@ export function VirtualTable({
   scrollToRowRef,
   initialScroll,
   onScrollKeep,
+  isCommented,
   unreadOfRow,
   headerUnread,
   unreadOfFrozen,
@@ -631,6 +634,7 @@ export function VirtualTable({
                     data-trace="cell"
                     data-trace-pos={`${rowNumber - 1}:${colIdx}`}
                     data-col={colIdx}
+                    data-commented-cell={isCommented?.(rowNumber, colIdx) ? "" : undefined}
                     className={`flex items-center px-2 text-xs overflow-hidden cursor-default ${layout.numeric[colIdx] ? "justify-end" : ""}`}
                     style={{
                       width: getColWidth(colIdx),

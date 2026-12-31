@@ -430,6 +430,14 @@ mark[data-current] { background-color: #f59e0b; }
   }
 }
 
+/* コメントを付けたセルの右上に出す印 */
+[data-commented-cell] {
+  background-image: linear-gradient(to bottom left, var(--accent) 50%, transparent 50%);
+  background-position: top right;
+  background-repeat: no-repeat;
+  background-size: 8px 8px;
+}
+
 /* コメントを付けた行 */
 .text-viewer .line[data-commented],
 .diff-lines [data-commented] [data-line-text],

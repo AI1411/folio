@@ -905,6 +905,7 @@ impl Engine {
             rows,
             cols,
             frozen_rows,
+            ..
         } = sheet;
         if cols == 0 {
             return Err("シートにデータがありません".to_string());

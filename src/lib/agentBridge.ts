@@ -1,7 +1,8 @@
+import { cellAddress } from "./cellPassage";
 import { useCommentStore } from "../stores/commentStore";
 import { Redactor } from "./redact";
 import { useSettingsStore } from "../stores/settingsStore";
-import { groupByFile, isUnresolved, type Comment } from "./comments";
+import { groupByFile, isUnresolved, redactQuote, type Comment } from "./comments";
 
 /** `folio mcp` から届いた依頼 (src-tauri/src/mcp.rs と対) */
 export type AgentRequest =
@@ -26,6 +27,12 @@ function describe(comment: Comment) {
       line: place.from,
       end_line: place.to,
     }),
+    ...(place.kind === "cells" && {
+      ...(place.sheet !== null && { sheet: place.sheet, cells: cellAddress(place) ?? undefined }),
+      rows: place.rows.map((n) => n + place.start[0]),
+      ...(place.totalRows > place.rows.length && { total_rows: place.totalRows }),
+      ...(place.whole ? { whole_rows: true } : { columns: place.columns }),
+    }),
     ...(stale && { moved: true }),
     quote,
     comment: body,
@@ -49,7 +56,7 @@ export async function answerAgent(
       const { folders } = params;
       const listed = wanted.filter((c) => folders.length === 0 || folders.some((f) => isIn(c.filePath, f)));
       const redactor = useSettingsStore.getState().redactQuotes ? new Redactor() : null;
-      const shown = redactor ? listed.map((c) => ({ ...c, quote: redactor.text(c.quote) })) : listed;
+      const shown = redactor ? listed.map((c) => redactQuote(c, redactor)) : listed;
       return {
         comments: groupByFile(shown).flatMap(([, list]) => list.map(describe)),
         comments_in_other_folders: wanted.length - listed.length,

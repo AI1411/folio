@@ -5,6 +5,8 @@ import { VirtualTable } from "../csv/VirtualTable";
 import { FilterPopover } from "../csv/FilterPopover";
 import { ActiveFiltersBar } from "../csv/ActiveFiltersBar";
 import { openSchema } from "../../stores/schemaStore";
+import { useCellComments } from "../../hooks/useCellComments";
+import { commentOnCells } from "../../lib/commentOnCells";
 import { useRowCopyMenu } from "../csv/useRowCopyMenu";
 import { StatusBar } from "../csv/StatusBar";
 import { SheetTabs } from "./SheetTabs";
@@ -17,21 +19,12 @@ import { hashUnit } from "../../lib/readMarks";
 import { showError, showInfo } from "../../stores/toastStore";
 import { buildRegex } from "../../lib/searchHighlight";
 import { cellFilterItems, putFilter } from "../../lib/cellFilter";
-import { columnLetter } from "../../lib/columnLetter";
 import { xlsxCopyTable } from "../../lib/rowFormats";
 import { jumpPlace, notifyJumpMissed } from "../../lib/searchJump";
-import { compareForSort } from "../../lib/compareCellValues";
+import { xlsxHeaders, xlsxView } from "../../lib/xlsxView";
 import type { CellMatch } from "../../stores/searchStore";
 import { currentPlace, useTraceStore } from "../../stores/traceStore";
 import type { XlsxInfo, XlsxSheetData, XlsxCell, FilterCondition, ScrollPosition } from "../../types";
-
-function xlsxSortKey(cell: XlsxCell | undefined): string {
-  if (!cell) return "";
-  if (cell.cell_type === "number" || cell.cell_type === "integer") {
-    return cell.raw;
-  }
-  return cell.value;
-}
 
 /** 表示する値で比べる。列が増えて行末に空のセルが付いただけの違いは無視する */
 function hashRow(cells: XlsxCell[]): number {
@@ -44,24 +37,6 @@ interface XlsxViewerProps {
   tabId: string;
   filePath: string;
   isActive?: boolean;
-}
-
-function matchesFilter(value: string, cond: FilterCondition): boolean {
-  switch (cond.filter_type) {
-    case "exact": return value === cond.value;
-    case "not_equal": return value !== cond.value;
-    case "empty": return value.trim() === "";
-    case "not_empty": return value.trim() !== "";
-    case "contains": return value.includes(cond.value);
-    case "starts_with": return value.startsWith(cond.value);
-    case "regex": try { return new RegExp(cond.value).test(value); } catch { return false; }
-    case "gt": return parseFloat(value) > parseFloat(cond.value);
-    case "lt": return parseFloat(value) < parseFloat(cond.value);
-    case "gte": return parseFloat(value) >= parseFloat(cond.value);
-    case "lte": return parseFloat(value) <= parseFloat(cond.value);
-    case "eq_num": return Math.abs(parseFloat(value) - parseFloat(cond.value)) < Number.EPSILON;
-    default: return false;
-  }
 }
 
 export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps) {
@@ -125,43 +100,14 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     [tabId, filePath, tab?.activeSheetName, tab?.error]
   );
 
-  const headers = useMemo((): string[] => {
-    const cols = tab?.sheetData?.loaded_cols ?? tab?.sheetData?.total_cols ?? 0;
-    return Array.from({ length: cols }, (_, i) => columnLetter(i));
-  }, [tab?.sheetData?.loaded_cols, tab?.sheetData?.total_cols]);
+  const headers = useMemo(() => xlsxHeaders(tab?.sheetData), [tab?.sheetData]);
 
   const filters = useMemo(() => tab?.filters ?? [], [tab?.filters]);
 
-  // 固定行より下の行を絞り込み・並べ替えし、各行の元の行番号も一緒に運ぶ
-  const { filteredSortedRows, rowNumbers } = useMemo(() => {
-    if (!tab?.sheetData) return { filteredSortedRows: [] as XlsxCell[][], rowNumbers: [] as number[] };
-    const freezeRowCount = tab.sheetData.freeze_pane.rows;
-    let rows = tab.sheetData.rows
-      .slice(freezeRowCount)
-      .map((cells, i) => ({ cells, rowNumber: freezeRowCount + i + 1 }));
-
-    if (filters.length > 0) {
-      rows = rows.filter(({ cells }) =>
-        filters.every((cond) => {
-          const colIdx = headers.indexOf(cond.column);
-          if (colIdx === -1) return false;
-          return matchesFilter(cells[colIdx]?.value ?? "", cond);
-        })
-      );
-    }
-
-    if (tab.sort) {
-      const { columnIndex, direction } = tab.sort;
-      const order = direction === "asc" ? "asc" : "desc";
-      rows.sort((a, b) =>
-        compareForSort(xlsxSortKey(a.cells[columnIndex]), xlsxSortKey(b.cells[columnIndex]), order)
-      );
-    }
-    return {
-      filteredSortedRows: rows.map((r) => r.cells),
-      rowNumbers: rows.map((r) => r.rowNumber),
-    };
-  }, [tab?.sheetData, tab?.sort, filters, headers]);
+  const { rows: filteredSortedRows, rowNumbers } = useMemo(
+    () => xlsxView(tab?.sheetData, filters, tab?.sort),
+    [tab?.sheetData, tab?.sort, filters]
+  );
 
   const frozenDisplayRows = useMemo((): string[][] => {
     if (!tab?.sheetData) return [];
@@ -296,10 +242,16 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     if (!isActive || !sheetLoaded) return;
     const place = jumpPlace(filePath, "line");
     if (!place) return;
+    if (place.sheet && place.sheet !== tab?.activeSheetName && tab?.info?.sheets.some((s) => s.name === place.sheet)) {
+      handleSheetSelect(place.sheet);
+      return;
+    }
     // 残しておくと、読み直すたびにこの行へ引き戻してしまう
     useSearchStore.setState({ jump: null });
     const last = tab?.sheetData?.rows.length ?? 0;
     if (last === 0) return;
+    const end = headers.length - 1;
+    const [left, right] = place.cols ?? [0, end];
     if (place.line >= last) showInfo(`このシートで表示できるのは ${last.toLocaleString()} 行目までです`);
     const target = Math.min(place.line, last - 1);
     // 固定行は常に見えている
@@ -309,9 +261,9 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
       showInfo("絞り込みで隠れている行です。絞り込みを解除すると表示できます");
       return;
     }
-    useXlsxStore.getState().setSelection(tabId, { row, col: 0 }, { row, col: headers.length - 1 });
-    scrollToRowRef.current?.(row);
-  }, [isActive, sheetLoaded, jumpSeq, tabId, filePath, tab?.sheetData, rowNumbers, frozenDisplayRows, headers]);
+    useXlsxStore.getState().setSelection(tabId, { row, col: Math.min(left, end) }, { row, col: Math.min(right, end) });
+    scrollToRowRef.current?.(row, place.cols?.[0]);
+  }, [isActive, sheetLoaded, jumpSeq, tabId, filePath, tab?.sheetData, tab?.activeSheetName, tab?.info, handleSheetSelect, rowNumbers, frozenDisplayRows, headers]);
 
   // 前の場所へ戻るときなどに、指定されたシートへ切り替える
   const wantedSheet = tab?.wantedSheet;
@@ -394,6 +346,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
     },
   });
 
+  const isCommented = useCellComments(filePath, tab?.activeSheetName ?? null);
   const { onRowContextMenu, rowCopyMenu } = useRowCopyMenu({
     columnCount: headers.length,
     selectedAnchor: tab?.selectedAnchor ?? null,
@@ -408,6 +361,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
       }),
     valueAt: (row, col) => displayRows[row]?.[col],
     onSchema: () => void openSchema({ id: tabId, filePath }),
+    commentOn: (range) => commentOnCells({ id: tabId, filePath, format: "xlsx" }, range),
     filterItems: (row, col) => {
       if (!displayRows[row]) return [];
       const cell = { column: headers[col], columnIndex: col, value: displayRows[row][col] ?? "" };
@@ -565,6 +519,7 @@ export function XlsxViewer({ tabId, filePath, isActive = true }: XlsxViewerProps
         onFilterClick={handleFilterClick}
         initialScroll={tab.scroll}
         onScrollKeep={keepScroll}
+        isCommented={isCommented}
         unreadOfRow={marks.unreadOfRow}
         unreadOfFrozen={marks.unreadOfFixed}
         visibleRowsRef={marks.visibleRowsRef}

@@ -11,6 +11,7 @@ pub mod image_commands;
 #[cfg(target_os = "macos")]
 mod image_engine;
 mod json_table;
+pub mod locate_commands;
 pub mod markdown_commands;
 mod mcp;
 mod menu;
@@ -287,6 +288,7 @@ pub fn run() {
             sqlite_commands::count_sqlite_rows,
             trace_commands::trace_number,
             diff_commands::diff_file,
+            locate_commands::locate_rows,
             git_changes::git_changes,
             git_changes::git_revisions,
             git_changes::diff_change,
