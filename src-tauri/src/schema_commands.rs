@@ -579,6 +579,7 @@ mod tests {
             rows: 4,
             cols: 4,
             frozen_rows: 0,
+            start: (0, 0),
         };
         let (columns, rows) = sheet_columns(sheet).unwrap();
         assert_eq!(rows, 2);

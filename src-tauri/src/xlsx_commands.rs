@@ -45,6 +45,8 @@ pub struct XlsxSheetData {
     pub total_cols: usize,
     /// rows の各行に含まれる列数 (total_cols が上限を超える場合は切り詰める)
     pub loaded_cols: usize,
+    /// rows の左上が、シートの何行目の何列目か (0 始まり)
+    pub start: (usize, usize),
     pub freeze_pane: FreezePane,
 }
 
@@ -777,6 +779,8 @@ pub(crate) struct SheetCells {
     pub cols: usize,
     /// ビューアで固定表示する行数
     pub frozen_rows: usize,
+    /// 使用範囲の左上が、シートの何行目の何列目か (0 始まり)
+    pub start: (usize, usize),
 }
 
 /// 値のあるセルをすべて読む。表示用の上限 (MAX_DISPLAY_*) は掛けない。
@@ -831,6 +835,11 @@ pub(crate) fn read_sheet_cells(
         rows,
         cols: col_end.saturating_sub(col_start),
         frozen_rows: (freeze.rows.min(MAX_FREEZE_ROWS) as usize).min(rows),
+        start: if rows > 0 {
+            (row_start, col_start)
+        } else {
+            (0, 0)
+        },
     }))
 }
 
@@ -899,6 +908,7 @@ pub fn read_xlsx_sheet(path: String, sheet_name: String) -> Result<XlsxSheetData
             total_rows,
             total_cols,
             loaded_cols: display_cols,
+            start: bounds.map_or((0, 0), |b| (b.row_start as usize, b.col_start as usize)),
             freeze_pane,
         })
     })
